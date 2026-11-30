@@ -2481,6 +2481,26 @@
         </div>
       </div>
 
+      ${activeRole === "proveedor" ? (() => {
+        const pend = SUMINISTROS.filter(sum => {
+          const e = EXPEDIENTES.find(x => x.id === sum.expId);
+          if (!e) return false;
+          const m = ensureSuministroMatching(e, sum);
+          const st = getQuoteEstado(m, SELECTOR_MY_PROVIDER_ID);
+          return st === "pendiente" || (m.cotizaciones[SELECTOR_MY_PROVIDER_ID] || {}).validacion === "devuelta";
+        });
+        if (!pend.length) return "";
+        return `
+          <div class="provider-request-banner">
+            ${icon("inbox", 18)}
+            <div>
+              <strong>${pend.length === 1 ? "Tienes una petición de cotización de un cliente" : `Tienes ${pend.length} peticiones de cotización de clientes`}</strong>
+              <p>${pend.map(x => `${escHTML(x.unidades || "")} uds de ${escHTML(x.tipo)} (${x.id})`).join(" · ")}</p>
+            </div>
+            <button class="admin-primary-button" type="button" data-go="#proveedor/cotizaciones">${icon("file", 13)} Ver y responder</button>
+          </div>`;
+      })() : ""}
+
       <!-- Mini Resumen de KPIs (Funciona también como filtro clicable en los 3 usuarios) -->
       <div class="entity-scope-strip exp-kpi-strip" role="region" aria-label="Resumen y filtro por estado de expediente">
         <button type="button" class="entity-scope-pill exp-kpi-btn ${expKpiFilter === "activos" ? "is-active" : ""}" data-exp-kpi="activos">
@@ -3849,6 +3869,23 @@
                 <span class="selector-note-label">${icon("info", 13)} Indicaciones de SOFEIN para esta cotización</span>
                 <p class="selector-note-text">${escHTML(matching.notasAdminProveedores)}</p>
               </section>` : ""}
+            ${q && q.validacion === "devuelta" ? `
+              <div class="provider-request-banner is-returned">
+                ${icon("alert", 18)}
+                <div>
+                  <strong>SOFEIN te ha devuelto la oferta para que la revises</strong>
+                  <p>${escHTML(q.motivoDevolucion || "")}</p>
+                  <small>Corrígela abajo y vuelve a enviarla.</small>
+                </div>
+              </div>` : ""}
+            ${estado === "pendiente" ? `
+              <div class="provider-request-banner">
+                ${icon("inbox", 18)}
+                <div>
+                  <strong>Tienes una petición de cotización de un cliente</strong>
+                  <p>${escHTML(sum.unidades || "")} uds de ${escHTML(sum.tipo || "")}${sum.descripcion ? ` (${escHTML(sum.descripcion)})` : ""} · fecha solicitada ${escHTML(sum.fechaEntrega || "—")}. Rellena tu oferta abajo y envíala a SOFEIN.</p>
+                </div>
+              </div>` : ""}
             <section class="selector-quote-status">
               <div class="selector-quote-status-head">
                 <span class="reg-section-label">Estado de la oferta</span>
@@ -4052,6 +4089,11 @@
                     <div><strong>${escHTML(prv.nombre)}</strong><small>${escHTML(prv.sede)} · CIF ${prv.cif}</small></div>
                     ${estado === "pendiente" ? `<span class="dossier-chip pending">Pendiente de respuesta</span>` : renderQuoteEstadoBadge(estado)}
                   </div>
+                  ${estado !== "pendiente" && q.validacion ? `
+                    <div class="selector-quote-validation is-${q.validacion}">
+                      ${q.validacion === "validada" ? `${icon("check", 13)} Oferta validada por SOFEIN` : `${icon("alert", 13)} Devuelta al proveedor: ${escHTML(q.motivoDevolucion || "")}`}
+                    </div>` : ""}
+                  ${estado !== "pendiente" && q.devolucionAtendida ? `<div class="selector-quote-validation is-updated">${icon("info", 13)} Oferta actualizada tras la devolución («${escHTML(q.devolucionAtendida)}»)</div>` : ""}
                   ${estado !== "pendiente" ? `
                     <div class="selector-info-grid">
                       <div class="selector-info-item"><span>Precio unitario</span><strong>${formatEuroUnit(q.precioUnitario)}</strong></div>
@@ -4062,18 +4104,36 @@
                       <div class="selector-info-item is-wide"><span>Cumplimientos a los que se compromete</span>${renderConformidadTags(q.conformidades)}</div>
                       <div class="selector-info-item is-wide"><span>Anotaciones / Condicionantes</span>${q.anotaciones ? `<p class="selector-note-text">${escHTML(q.anotaciones)}</p>` : `<em class="selector-note-empty">Sin anotaciones</em>`}</div>
                     </div>
+                    ${open && activeRole === "admin" && q.validacion !== "devuelta" ? `
+                      <div class="selector-quote-actions">
+                        ${q.validacion === "validada"
+                          ? `<button class="admin-quiet-button" type="button" data-quote-unvalidate="${prv.id}" ${ref}>${icon("x", 12)} Quitar validación</button>`
+                          : `<button class="admin-primary-button" type="button" data-quote-validate="${prv.id}" ${ref}>${icon("check", 13)} Validar esta oferta</button>`}
+                        <details class="selector-quote-return">
+                          <summary class="admin-quiet-button">${icon("alert", 12)} Devolver al proveedor</summary>
+                          <div class="selector-quote-return-form">
+                            <input class="create-exp-input" data-quote-return-msg="${prv.id}" placeholder="¿Qué debe cambiar? Ej: falta el plazo de entrega por tramos" />
+                            <button class="admin-primary-button" type="button" data-quote-return="${prv.id}" ${ref}>Enviar</button>
+                          </div>
+                        </details>
+                      </div>
+                    ` : ""}
                   ` : ""}
                 </article>
               `;
             }).join("")}
           </div>
-          ${selectorActionBar(
-            "Validar ofertas",
-            "Al haber recibido todas las ofertas, estas se podrán validar y el cliente podrá compararlas para decidir con qué proveedor formalizar el pedido",
-            !open ? `<span class="dossier-chip complete">Ofertas validadas</span>`
-              : received.length ? `<button class="admin-primary-button" id="goToComparisonBtn" ${ref} type="button">${icon("check", 14)} Validar cotizaciones</button>`
-              : `<span class="dossier-chip">Esperando ofertas</span>`
-          )}
+          ${(() => {
+            const validated = received.filter(prv => (matching.cotizaciones[prv.id] || {}).validacion === "validada").length;
+            return selectorActionBar(
+              "Enviar ofertas al cliente",
+              "Valida cada oferta por separado (o devuélvela al proveedor si falta algo). Solo las validadas llegan a la comparativa del cliente.",
+              !open ? `<span class="dossier-chip complete">Ofertas enviadas al cliente</span>`
+                : validated ? `<button class="admin-primary-button" id="goToComparisonBtn" ${ref} type="button">${icon("check", 14)} Enviar al cliente ${validated === 1 ? "la oferta validada" : `las ${validated} ofertas validadas`}</button>`
+                : received.length ? `<span class="dossier-chip">Valida al menos una oferta</span>`
+                : `<span class="dossier-chip">Esperando ofertas</span>`
+            );
+          })()}
         `;
       }
     }
@@ -4082,7 +4142,7 @@
     else if (viewStep === "comparativa") {
       const quotes = matching.proveedoresSeleccionadosPorCliente
         .map(id => matching.cotizaciones[id])
-        .filter(q => q && q.estado !== "pendiente");
+        .filter(q => q && q.estado !== "pendiente" && (q.validacion === undefined || q.validacion === "validada"));
       const winnerQ = quotes.find(q => q.nombre === matching.proveedorAdjudicado) || null;
       const open = matching.faseSelector === "comparativa";
       const clienteEditable = isRoleCliente && open && !matching.adjudicacionConfirmadaCliente;
@@ -5054,7 +5114,11 @@
     const isCurrentContextClosed = !!exp.cerrado || (currentSum && currentSum.estado === "cerrado");
     const isCurrentContextFinished = isCurrentContextClosed || !!exp.finalizado || (currentSum && currentSum.estado === "finalizado");
 
+    // Vídeo de Flor: al proveedor solo le afectan las fases desde Gestión del pedido
+    const PROVIDER_FIRST_PHASE = 2;
+    if (activeRole === "proveedor" && activeDossierPhase < PROVIDER_FIRST_PHASE) activeDossierPhase = PROVIDER_FIRST_PHASE;
     const stepperHTML = PHASES.map((p, idx) => {
+      if (activeRole === "proveedor" && idx < PROVIDER_FIRST_PHASE) return "";
       const isCurrent = idx === activeDossierPhase;
       const isDone = idx < activeEntityPhaseActual || (!isCurrentContextClosed && idx === PHASES.length - 1 && isCurrentContextFinished);
       const isClosedHere = isCurrentContextClosed && idx === activeEntityPhaseActual;
@@ -5815,7 +5879,7 @@
               ${isCurrentContextClosed ? `Cerrado en la fase ${PHASES[activeEntityPhaseActual].num}. ${PHASES[activeEntityPhaseActual].name}` : isCurrentContextFinished ? `Finalizado · ${PHASES.length}/${PHASES.length} fases completadas` : `Fase activa: ${PHASES[activeEntityPhaseActual].num}. ${PHASES[activeEntityPhaseActual].name}`}
             </span>
           </div>
-          <div class="dossier-stepper is-4-phases">
+          <div class="dossier-stepper ${activeRole === "proveedor" ? "is-provider-phases" : "is-4-phases"}">
             ${stepperHTML}
           </div>
         </div>
@@ -10991,7 +11055,9 @@
       const units = getSumUnidadesNum(c.sum);
       const isUpdate = getQuoteEstado(m, SELECTOR_MY_PROVIDER_ID) === "enviada";
       const now = new Date();
+      const prevQuote = m.cotizaciones[SELECTOR_MY_PROVIDER_ID] || {};
       m.cotizaciones[SELECTOR_MY_PROVIDER_ID] = {
+        devolucionAtendida: prevQuote.validacion === "devuelta" ? prevQuote.motivoDevolucion : undefined,
         proveedorId: prv.id,
         nombre: prv.nombre,
         cif: prv.cif,
@@ -11019,7 +11085,44 @@
       renderApp();
     });
 
-    // SOFEIN valida las ofertas → el cliente pasa a 4. Selección
+    // SOFEIN valida o devuelve cada oferta por separado (vídeo de Flor)
+    document.querySelectorAll("[data-quote-validate],[data-quote-unvalidate]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        if (activeRole !== "admin") return;
+        const c = selCtx(btn);
+        const id = btn.dataset.quoteValidate || btn.dataset.quoteUnvalidate;
+        const q = c.matching.cotizaciones[id];
+        if (!q) return;
+        q.validacion = btn.dataset.quoteValidate ? "validada" : undefined;
+        if (q.validacion) selLog(c, `SOFEIN valida la oferta de ${q.nombre} (${c.sumLabel})`);
+        renderApp();
+      });
+    });
+    document.querySelectorAll("[data-quote-return]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        if (activeRole !== "admin") return;
+        const c = selCtx(btn);
+        const id = btn.dataset.quoteReturn;
+        const q = c.matching.cotizaciones[id];
+        const msg = (document.querySelector(`[data-quote-return-msg="${id}"]`)?.value || "").trim();
+        if (!q) return;
+        if (!msg) { showToast("Indica qué debe cambiar el proveedor"); return; }
+        q.validacion = "devuelta";
+        q.motivoDevolucion = msg;
+        pushAutoNotice({
+          exp: c.exp, sumId: c.sum?.id || null, roles: ["proveedor"],
+          categoria: "Cotización", tagClass: "rejected",
+          titulo: `SOFEIN te devuelve la oferta de ${c.sumLabel}`,
+          descripcion: msg,
+          accion: "Revisar oferta", ruta: c.ruta
+        });
+        selLog(c, `SOFEIN devuelve la oferta de ${q.nombre} (${c.sumLabel})`, msg);
+        showToast(`✓ Oferta devuelta a ${q.nombre}`);
+        renderApp();
+      });
+    });
+
+    // SOFEIN envía las ofertas validadas → el cliente pasa a 4. Selección
     document.getElementById("goToComparisonBtn")?.addEventListener("click", e => {
       if (activeRole !== "admin") return;
       const c = selCtx(e.currentTarget);

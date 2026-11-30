@@ -10152,3 +10152,25 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .exp-v2-card .exp-v2-pending span, .exp-v2-card .exp-v2-pending b, .exp-v2-card .exp-v2-pending em,
 .exp-v2-card .exp-v2-close-reason span, .exp-v2-card .exp-v2-close-reason b,
 .exp-v2-label .create-exp-visibility { text-transform: none !important; letter-spacing: 0 !important; font-size: inherit; }
+/* Proveedor: solo las fases que le afectan */
+.dossier-stepper.is-provider-phases { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+/* Petición de cotización / oferta devuelta (proveedor) */
+.provider-request-banner {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; padding: 14px 18px; border-radius: 10px;
+  background: rgba(37, 99, 235, 0.07); border: 1px solid rgba(37, 99, 235, 0.3); color: #2563eb;
+}
+.provider-request-banner > div { flex: 1 1 260px; }
+.provider-request-banner strong { color: var(--entity-text); font-size: 0.88rem; }
+.provider-request-banner p { margin: 3px 0 0; color: var(--entity-text); font-size: 0.78rem; }
+.provider-request-banner small { color: var(--entity-muted); font-size: 0.72rem; }
+.provider-request-banner.is-returned { background: rgba(245, 158, 11, 0.08); border-color: rgba(245, 158, 11, 0.35); color: #d97706; }
+/* Validación de ofertas una a una (SOFEIN) */
+.selector-quote-validation { display: flex; align-items: center; gap: 6px; margin: 8px 0; padding: 6px 10px; border-radius: 6px; font-size: 0.76rem; font-weight: 600; }
+.selector-quote-validation.is-validada { background: rgba(34, 197, 94, 0.1); color: #16a34a; }
+.selector-quote-validation.is-devuelta { background: rgba(245, 158, 11, 0.1); color: #d97706; }
+.selector-quote-validation.is-updated { background: rgba(37, 99, 235, 0.08); color: #2563eb; }
+.selector-quote-actions { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--entity-line); }
+.selector-quote-return summary { list-style: none; cursor: pointer; }
+.selector-quote-return summary::-webkit-details-marker { display: none; }
+.selector-quote-return-form { display: flex; gap: 8px; margin-top: 8px; min-width: min(420px, 80vw); }
+.selector-quote-return-form input { flex: 1; height: 36px; }
