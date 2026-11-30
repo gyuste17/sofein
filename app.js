@@ -81,11 +81,13 @@
       defaultNav: "expedientes",
       nav: [
         { id: "expedientes", label: "Expedientes", icon: "folder", count: 5 },
+        { id: "avisos", label: "Avisos", icon: "inbox", count: 2 },
         { id: "suministros", label: "Suministros", icon: "box", count: 8 },
-        { id: "directorio", label: "Clientes y Proveedores", icon: "users" },
+        // Vídeo de Flor: Clientes y Proveedores en entradas separadas (misma pantalla de directorio, ya filtrada)
+        { id: "directorio", navKey: "clientes", go: "directorio?dirType=clientes&q=", label: "Clientes", icon: "users" },
+        { id: "directorio", navKey: "proveedores", go: "directorio?dirType=proveedores&q=", label: "Proveedores", icon: "truck" },
         { id: "productos", label: "Productos", icon: "box" },
-        { id: "conformidades", label: "Cumplimientos", icon: "shield" },
-        { id: "avisos", label: "Avisos", icon: "inbox", count: 2 }
+        { id: "conformidades", label: "Cumplimientos", icon: "shield" }
       ]
     },
     cliente: {
@@ -98,8 +100,8 @@
       defaultNav: "expedientes",
       nav: [
         { id: "expedientes", label: "Mis expedientes", icon: "folder", count: 3 },
-        { id: "suministros", label: "Mis suministros", icon: "box", count: 3 },
-        { id: "avisos", label: "Avisos", icon: "inbox", count: 1 }
+        { id: "avisos", label: "Avisos", icon: "inbox", count: 1 },
+        { id: "suministros", label: "Mis suministros", icon: "box", count: 3 }
       ]
     },
     proveedor: {
@@ -112,9 +114,9 @@
       defaultNav: "expedientes",
       nav: [
         { id: "expedientes", label: "Mis expedientes", icon: "folder", count: 2 },
+        { id: "avisos", label: "Avisos", icon: "inbox", count: 1 },
         { id: "suministros", label: "Mis suministros", icon: "box", count: 3 },
-        { id: "cotizaciones", label: "Cotizaciones", icon: "file", count: 1 },
-        { id: "avisos", label: "Avisos", icon: "inbox", count: 1 }
+        { id: "cotizaciones", label: "Cotizaciones", icon: "file", count: 1 }
       ]
     },
     destinatario: {
@@ -136,7 +138,7 @@
     { num: 1, id: "alcance", name: "Alcance", icon: "file", desc: "Planos de vía, memorias técnicas y condicionantes de suministro." },
     { num: 2, id: "proveedores", name: "Proveedores", icon: "users", desc: "Preselección de homologados, cotizaciones vinculantes y elección." },
     { num: 3, id: "pedido", name: "Gestión del pedido", icon: "truck", desc: "Formalización de pedido, fabricación, calidad y logística." },
-    { num: 4, id: "cierre", name: "Cierre", icon: "award", desc: "Recepción en destino, liquidación y Certificado SOFEIN." }
+    { num: 4, id: "cierre", name: "Finalización", icon: "award", desc: "Recepción en destino, liquidación, encuesta y Certificado SOFEIN final." }
   ];
 
   // Generador de identificadores oficiales de expediente (Formato: SFN-YYYY-XXXX alfanumérico)
@@ -471,27 +473,24 @@
       destinatarioFinal: "ADIF Red Convencional (Tramo Miranda de Ebro)",
       proveedor: "IberRail Components, S.L.",
       presupuestoTotal: "74.400 €",
-      faseActual: 3, // 4. Cierre
+      faseActual: 2, // Cerrado durante 3. Gestión del pedido (no finalizado)
       cerrado: true,
-      fechaCierre: "29 abr 2026",
-      hitosFechas: ["10 feb 2026", "20 feb 2026", "20 mar 2026", "29 abr 2026"],
+      fechaCierre: "18 mar 2026",
+      motivoCierre: "proyecto_anulado",
+      motivoCierreDetalle: "Adif suspende la renovación del tramo de Miranda de Ebro y el cliente anula el pedido antes de fabricar.",
+      hitosFechas: ["10 feb 2026", "20 feb 2026", "18 mar 2026", "—"],
       plazoPactado: "45 días",
       plazoRealEstimado: "44 días",
-      desviacionDias: "-1 día (Entregado en plazo)",
+      desviacionDias: "Sin entrega (expediente cerrado)",
       estado: "complete",
       incidencias: [],
       deliverables: {
         0: [{ name: "Especificación Técnica de Tirafondos", reqDate: "08 feb 2026", owner: "Cliente", state: "complete", format: "PDF", file: "Espec-TF24-ADIF.pdf", date: "10 feb 2026", visibleTo: ["admin", "cliente", "proveedor", "destinatario"], notes: "Conforme pliego ADIF" }],
         1: [{ name: "Oferta Económica Vinculante IberRail", reqDate: "15 feb 2026", owner: "Proveedor", state: "complete", format: "PDF", file: "Oferta-TF24-IberRail.pdf", date: "20 feb 2026", visibleTo: ["admin", "cliente", "proveedor"], notes: "Adjudicada" }],
         2: [
-          { name: "Hoja de Pedido Formalizada", reqDate: "25 feb 2026", owner: "SOFEIN", state: "complete", format: "PDF", file: "Hoja-Pedido-SOF-2026-003.pdf", date: "27 feb 2026", visibleTo: ["admin", "cliente", "proveedor"], notes: "Firmada por todas las partes" },
-          { name: "Certificado de Ensayos y Lote Homologado", reqDate: "15 mar 2026", owner: "Proveedor", state: "complete", format: "PDF / Lab", file: "Cert-Lote-TF24.pdf", date: "20 mar 2026", visibleTo: ["admin", "cliente", "proveedor", "destinatario"], notes: "Galvanizado verificado" },
-          { name: "Albaranes de Salida de Fábrica", reqDate: "08 abr 2026", owner: "Proveedor", state: "complete", format: "PDF", file: "Albaranes-TF24.pdf", date: "10 abr 2026", visibleTo: ["admin", "cliente", "proveedor"], notes: "Transporte completado" }
+          { name: "Hoja de Pedido Formalizada", reqDate: "25 feb 2026", owner: "SOFEIN", state: "complete", format: "PDF", file: "Hoja-Pedido-SOF-2026-003.pdf", date: "27 feb 2026", visibleTo: ["admin", "cliente", "proveedor"], notes: "Firmada por todas las partes" }
         ],
-        3: [
-          { name: "Acta de Descarga a Pie de Vía", reqDate: "25 abr 2026", owner: "SOFEIN", state: "complete", format: "PDF", file: "Acta-Descarga-TF24.pdf", date: "27 abr 2026", visibleTo: ["admin", "cliente", "proveedor", "destinatario"], notes: "Recepción conforme en Miranda" },
-          { name: "Certificado SOFEIN (Trazabilidad Consolidada)", reqDate: "29 abr 2026", owner: "SOFEIN", state: "complete", format: "Certificado", file: "Pasaporte-SOF-2026-003.pdf", date: "29 abr 2026", visibleTo: ["admin", "cliente", "proveedor", "destinatario"], notes: "Expediente cerrado y sellado" }
-        ]
+        3: []
       }
     }
   ];
@@ -680,7 +679,7 @@
       destino: "FGC Infraestructures (Terrassa - Sabadell)",
       ano: 2025,
       faseActual: 3,
-      faseNombre: "4. Cierre",
+      faseNombre: "4. Finalización",
       accionesPendientes: 0,
       accionesPendientesRol: { admin: 0, cliente: 0, proveedor: 0 },
       fechaEntrega: "18 oct 2026",
@@ -701,7 +700,7 @@
       destino: "FGC Infraestructures (Terrassa - Sabadell)",
       ano: 2025,
       faseActual: 3,
-      faseNombre: "4. Cierre",
+      faseNombre: "4. Finalización",
       accionesPendientes: 0,
       accionesPendientesRol: { admin: 0, cliente: 0, proveedor: 0 },
       fechaEntrega: "18 oct 2026",
@@ -721,12 +720,13 @@
       cliente: "Infraestructuras del Norte, S.A.",
       destino: "ADIF Red Convencional (Miranda de Ebro)",
       ano: 2025,
-      faseActual: 3,
-      faseNombre: "4. Cierre",
+      faseActual: 2,
+      faseNombre: "3. Gestión del pedido",
       accionesPendientes: 0,
       accionesPendientesRol: { admin: 0, cliente: 0, proveedor: 0 },
       fechaEntrega: "29 abr 2026",
       fechaEntregaIso: "2026-04-29",
+      motivoCierre: "proyecto_anulado",
       estado: "cerrado"
     },
     {
@@ -742,12 +742,13 @@
       cliente: "Infraestructuras del Norte, S.A.",
       destino: "ADIF Red Convencional (Miranda de Ebro)",
       ano: 2025,
-      faseActual: 3,
-      faseNombre: "4. Cierre",
+      faseActual: 2,
+      faseNombre: "3. Gestión del pedido",
       accionesPendientes: 0,
       accionesPendientesRol: { admin: 0, cliente: 0, proveedor: 0 },
       fechaEntrega: "29 abr 2026",
       fechaEntregaIso: "2026-04-29",
+      motivoCierre: "proyecto_anulado",
       estado: "cerrado"
     }
   ];
@@ -2022,7 +2023,7 @@
     "Alcance",
     "Proveedores",
     "Gestión del pedido",
-    "Cierre"
+    "Finalización"
   ];
   const EXP_GENERIC_META = {
     "SFN-2026-H6T4": {
@@ -2067,11 +2068,25 @@
       numSuministros: 2,
       destinoCorto: "ADIF Red Convencional (Miranda de Ebro)",
       proximaEntregaFecha: "29 abr 2026",
-      proximaEntregaDiff: "Entregado (en plazo)",
+      proximaEntregaDiff: "Sin entrega (cerrado)",
       proximaEntregaTone: "done",
       forcePendingAction: false
     }
   };
+
+  // Motivos de cierre (Flor, vídeo 24/11): cerrado = interrumpido antes de finalizar
+  const MOTIVOS_CIERRE = [
+    { id: "sin_acuerdo_proveedor", label: "No hay acuerdo con el proveedor" },
+    { id: "sin_acuerdo_sofein", label: "No hay acuerdo con SOFEIN" },
+    { id: "discrepancia", label: "Discrepancia entre las partes" },
+    { id: "proyecto_anulado", label: "Proyecto anulado por el cliente" },
+    { id: "otro", label: "Otro motivo" }
+  ];
+  function getMotivoCierreLabel(entity) {
+    if (!entity || !entity.motivoCierre) return "";
+    const m = MOTIVOS_CIERRE.find(x => x.id === entity.motivoCierre);
+    return m ? m.label : String(entity.motivoCierre);
+  }
 
   function parseBudgetNumber(str = "") {
     const digits = String(str).replace(/[^\d]/g, "");
@@ -2160,7 +2175,7 @@
       estadoDotClass = "is-closed";
     } else if (isCompleted) {
       estadoKey = "completado";
-      estadoLabel = "Completado";
+      estadoLabel = "Finalizado";
       estadoDotClass = "is-completed";
     } else if (hasPendingAction) {
       estadoKey = "accion_pendiente";
@@ -2169,7 +2184,7 @@
     }
 
     const totalPhases = PHASES.length; // 7
-    const currentStep = isClosed ? totalPhases : (exp.faseActual + 1);
+    const currentStep = Math.min(exp.faseActual + 1, totalPhases);
     const shortPhase = SHORT_PHASE_NAMES[exp.faseActual] || PHASES[exp.faseActual]?.name || "En curso";
 
     const tituloGenerico = exp.tituloGenerico || preset.tituloGenerico || `Suministro ferroviario — ${exp.destinatarioFinal.split("(")[0].trim()}`;
@@ -2241,7 +2256,7 @@
 
     // Mini gráfico minimalista de fases (ej. 4/7)
     const miniBarsHTML = PHASES.map((p, idx) => {
-      const isDone = idx < exp.faseActual || v.isClosed || v.isCompleted;
+      const isDone = idx < exp.faseActual || v.isCompleted;
       const isCurrent = !v.isClosed && !v.isCompleted && idx === exp.faseActual;
       return `<i class="exp-v2-bar ${isDone ? "is-done" : isCurrent ? "is-current" : ""}" title="${p.name}"></i>`;
     }).join("");
@@ -2267,6 +2282,12 @@
 
         <!-- Fila 2: Título genérico de expediente (tamaño reducido) -->
         <h3 class="exp-v2-title">${v.tituloGenerico}</h3>
+        ${v.isClosed ? `
+          <div class="exp-v2-close-reason" title="${escHTML(exp.motivoCierreDetalle || getMotivoCierreLabel(exp) || "Sin motivo indicado")}">
+            ${icon("archive", 12)}
+            <span><b>Cerrado${exp.fechaCierre ? ` el ${escHTML(exp.fechaCierre)}` : ""}:</b> ${escHTML(getMotivoCierreLabel(exp) || "motivo sin indicar")}</span>
+          </div>
+        ` : ""}
 
         <!-- Fila 3: Datos estructurados -->
         <div class="exp-v2-data-grid">
@@ -2360,7 +2381,7 @@
     let mainSectionNotice = "";
     if (expKpiFilter === "completados") {
       mainListToRender = completedItems;
-      mainSectionNotice = `<div class="exp-filter-banner">Mostrando expedientes <b>Completados (${completedItems.length})</b> · <button type="button" class="admin-quiet-button" data-reset-exp-filters style="padding:2px 8px;font-size:0.72rem">Ver todos</button></div>`;
+      mainSectionNotice = `<div class="exp-filter-banner">Mostrando expedientes <b>Finalizados (${completedItems.length})</b> · <button type="button" class="admin-quiet-button" data-reset-exp-filters style="padding:2px 8px;font-size:0.72rem">Ver todos</button></div>`;
     } else if (expKpiFilter === "cerrados") {
       mainListToRender = closedItems;
       mainSectionNotice = `<div class="exp-filter-banner">Mostrando expedientes <b>Cerrados (${closedItems.length})</b> · <button type="button" class="admin-quiet-button" data-reset-exp-filters style="padding:2px 8px;font-size:0.72rem">Ver todos</button></div>`;
@@ -2411,7 +2432,7 @@
         </button>
         <button type="button" class="entity-scope-pill exp-kpi-btn ${expKpiFilter === "completados" ? "is-active" : ""}" data-exp-kpi="completados">
           <span class="scope-dot info"></span>
-          <span><b>${countCompletados}</b> Completados</span>
+          <span><b>${countCompletados}</b> Finalizados</span>
         </button>
         <button type="button" class="entity-scope-pill exp-kpi-btn ${expKpiFilter === "cerrados" ? "is-active" : ""}" data-exp-kpi="cerrados">
           <span class="scope-dot closed"></span>
@@ -2853,8 +2874,11 @@
   /* ---------- Componente: Barra Lateral (Sidebar) ---------- */
   function renderSidebar() {
     const player = PLAYERS[activeRole];
+    const isNavActive = item => item.navKey
+      ? activeSection === item.id && directorioTypeFilter === item.navKey
+      : activeSection === item.id && !(item.id === "directorio" && directorioTypeFilter !== "all");
     const navItems = player.nav.map(item => `
-      <a class="admin-nav-link ${activeSection === item.id ? "is-active" : ""}" data-go="#${activeRole}/${item.id}">
+      <a class="admin-nav-link ${isNavActive(item) ? "is-active" : ""} ${item.id === "avisos" ? "is-avisos-link" : ""}" data-go="#${activeRole}/${item.go || item.id}">
         ${icon(item.icon, 18)}
         <span>${item.label}</span>
         ${getRolePendingCount(activeRole, item.id) ? `<b>${getRolePendingCount(activeRole, item.id)}</b>` : (item.badge ? `<b style="background:rgba(0,135,81,0.2);color:#86efac;font-size:0.6rem;padding:0 6px">${item.badge}</b>` : "")}
@@ -3062,6 +3086,7 @@
     const unreadCount = roleNotices.filter(n => !completedNotices.has(n.id)).length;
     const sectionName = activeSection === "perfil" ? "Perfil corporativo"
       : activeSection === "sugerencias" ? "Sugerencias"
+      : activeSection === "directorio" ? "Directorio"
       : activeSection === "selector" ? (activeRole === "proveedor" ? "Cotización" : "Selector de Proveedores")
       : (activeRole === "admin" && !SHOW_ADMIN_HUB && ADMIN_HUB_SECTIONS.includes(activeSection)) ? "Mi cuenta"
       : ((activeRole === "admin" && ADMIN_HUB_LABELS[activeSection]) || ((player.nav.find(n => n.id === activeSection) || {}).label || activeSection));
@@ -3265,7 +3290,7 @@
         </div>
         <div class="create-exp-grid-3" style="margin-bottom:10px">
           <label class="create-exp-label">
-            Fecha objetivo
+            Fecha solicitada por el cliente <span class="create-exp-hint" title="Es la fecha en la que el cliente pide la mercancía en destino. La fecha real de entrega se acuerda después con el proveedor.">ⓘ</span>
             <input type="date" name="suministro_fecha_${idx}" class="create-exp-input suministro-fecha-input" value="${defaultDate}" />
           </label>
         </div>
@@ -3589,7 +3614,7 @@
   function getQuoteDeliveryDiff(q, sum) {
     if (!q?.fechaEntregaIso || !sum?.fechaEntregaIso) return null;
     const diff = Math.round((new Date(q.fechaEntregaIso) - new Date(sum.fechaEntregaIso)) / 86400000);
-    return { diff, text: diff < 0 ? `${Math.abs(diff)} días antes` : diff === 0 ? "En la fecha objetivo" : `+${diff} días`, cls: diff <= 0 ? "complete" : "warning" };
+    return { diff, text: diff < 0 ? `${Math.abs(diff)} días antes` : diff === 0 ? "En la fecha solicitada" : `+${diff} días`, cls: diff <= 0 ? "complete" : "warning" };
   }
 
   function renderSelectorSumInfoHTML(exp, sum) {
@@ -3610,7 +3635,7 @@
           ${item("Tipo", `${icon(getSuministroTypeIcon(sum.tipo, sum.descripcion), 13)} ${escHTML(sum.tipo)}`)}
           ${item("Código de suministro", sum.id)}
           ${item("Unidades", escHTML(sum.unidades || "—"))}
-          ${item("Fecha objetivo", sum.fechaEntrega || "—")}
+          ${item("Fecha solicitada (cliente)", sum.fechaEntrega || "—")}
           ${item("Expediente", exp.id)}
           ${item("Nombre del expediente", escHTML(getExpVisualMeta(exp).tituloGenerico))}
           ${item("Cliente", escHTML(sum.cliente || exp.cliente))}
@@ -3987,7 +4012,7 @@
                 ${quotes.map(q => `
                   <th class="${q.nombre === matching.proveedorAdjudicado ? "is-winner" : ""}">
                     <strong>${escHTML(q.nombre)}</strong>
-                    ${q.nombre === matching.proveedorAdjudicado ? `<span class="dossier-chip complete" style="font-size:0.66rem">${matching.faseSelector === "adjudicado" ? "Adjudicado" : "Elegido"}</span>` : ""}
+                    ${q.nombre === matching.proveedorAdjudicado ? `<span class="selector-winner-chip ${matching.faseSelector === "adjudicado" ? "is-awarded" : ""}">${icon("check", 12)} ${matching.faseSelector === "adjudicado" ? "Adjudicado" : isRoleCliente ? "Tu elección" : "Elegido por el cliente"}</span>` : ""}
                   </th>
                 `).join("")}
               </tr>
@@ -4102,7 +4127,7 @@
                   <th>Unidades</th>
                   <th>Cliente</th>
                   <th>Destino</th>
-                  <th>Fecha objetivo</th>
+                  <th>Fecha solicitada</th>
                   <th>Estado</th>
                   <th></th>
                 </tr>
@@ -4865,14 +4890,14 @@
             ${expSuministros.map(s => {
               const isSelected = currentSum && currentSum.id === s.id;
               const isSumClosed = s.estado === "cerrado" || !!exp.cerrado;
-              const sStep = isSumClosed ? PHASES.length : Math.min((s.faseActual ?? 0) + 1, PHASES.length);
+              const sStep = s.estado === "finalizado" ? PHASES.length : Math.min((s.faseActual ?? 0) + 1, PHASES.length);
               const sPhaseName = SHORT_PHASE_NAMES[Math.min(s.faseActual ?? 0, PHASES.length - 1)] || "Alcance";
               const sDotClass = isSumClosed ? "is-closed" : s.estado === "finalizado" ? "is-completed" : s.accionesPendientes > 0 ? "is-pending-pulse" : "is-active";
               const sumIconName = getSuministroTypeIcon(s.tipo, s.descripcion);
               const sFaseIdx = Math.min(s.faseActual ?? 0, PHASES.length - 1);
               const sIsFinished = isSumClosed || s.estado === "finalizado";
               const sMiniBarsHTML = PHASES.map((p, idx) => {
-                const isDone = idx < sFaseIdx || sIsFinished;
+                const isDone = idx < sFaseIdx || s.estado === "finalizado";
                 const isCurrent = !sIsFinished && idx === sFaseIdx;
                 return `<i class="exp-v2-bar ${isDone ? "is-done" : isCurrent ? "is-current" : ""}" title="${p.name}"></i>`;
               }).join("");
@@ -4946,7 +4971,8 @@
 
     const stepperHTML = PHASES.map((p, idx) => {
       const isCurrent = idx === activeDossierPhase;
-      const isDone = idx < activeEntityPhaseActual || isCurrentContextClosed || (idx === PHASES.length - 1 && isCurrentContextFinished);
+      const isDone = idx < activeEntityPhaseActual || (!isCurrentContextClosed && idx === PHASES.length - 1 && isCurrentContextFinished);
+      const isClosedHere = isCurrentContextClosed && idx === activeEntityPhaseActual;
       const pendientes = isDone ? getPhaseIncompleteDocs(delivMap, idx).filter(d => canRoleSeeDeliverable(d, activeRole)).length : 0;
       return `
         <div class="dossier-step ${isCurrent ? "is-current" : isDone ? "is-done" : ""} ${pendientes ? "has-pending-docs" : ""}" data-select-dossier-phase="${idx}">
@@ -4960,7 +4986,7 @@
               : `<span style="color:var(--entity-accent)">${icon("check", 14)}</span>`) : ""}
           </div>
           <div class="dossier-step-title">${p.name}</div>
-          <div class="dossier-step-meta">${isDone ? (pendientes ? `Completada · ${pendientes} sin validar` : "Completada") : idx === activeEntityPhaseActual ? "En curso" : "Pendiente"}</div>
+          <div class="dossier-step-meta">${isDone ? (pendientes ? `Completada · ${pendientes} sin validar` : "Completada") : isClosedHere ? "Cerrado en esta fase" : isCurrentContextClosed ? "No realizada" : idx === activeEntityPhaseActual ? "En curso" : "Pendiente"}</div>
         </div>
       `;
     }).join("");
@@ -5044,7 +5070,7 @@
     ` : "";
 
     // 5. Contenido de la sección activa adaptado al perfil
-    const canSeePassportTab = isRoleAdmin || isDestinatario || !!exp.cerrado;
+    const canSeePassportTab = isRoleAdmin || isDestinatario || v.isCompleted;
     if ((activeDossierTab === "history" && (!isRoleAdmin || !SHOW_HISTORY_TAB)) || (activeDossierTab === "notes" && !isRoleAdmin) || (activeDossierTab === "passport" && !canSeePassportTab)) activeDossierTab = "deliverables";
     let tabContent = "";
     if (activeDossierTab === "deliverables") {
@@ -5571,19 +5597,42 @@
           </div>
         ` : ""}
 
+        ${exp.cerrado ? `
+          <div class="exp-closed-banner">
+            <span class="exp-closed-banner-icon">${icon("archive", 18)}</span>
+            <div>
+              <strong>Expediente cerrado${exp.fechaCierre ? ` el ${escHTML(exp.fechaCierre)}` : ""} sin finalizar · ${escHTML(getMotivoCierreLabel(exp) || "Motivo sin indicar")}</strong>
+              ${exp.motivoCierreDetalle ? `<p>${escHTML(exp.motivoCierreDetalle)}</p>` : ""}
+            </div>
+          </div>
+        ` : ""}
+
+        ${isRoleAdmin && exp.confirmacionAvisoPendienteAdmin ? `
+          <div class="exp-confirm-banner is-accepted" data-exp-accepted-banner="${exp.id}">
+            <div style="display:flex;align-items:center;gap:12px">
+              <span class="exp-confirm-banner-icon">${icon("check", 18)}</span>
+              <div>
+                <strong>El cliente ha aceptado el expediente</strong>
+                <p>${escHTML(exp.cliente)} confirmó los datos, los suministros y los documentos el ${escHTML(exp.confirmacionClienteFecha || "hoy")}. Ya puedes seguir con la gestión del expediente.</p>
+              </div>
+            </div>
+            <button class="admin-quiet-button" type="button" data-dismiss-accepted-banner="${exp.id}">${icon("x", 12)} Entendido</button>
+          </div>
+        ` : ""}
+
         ${exp.confirmacionCliente === "pendiente" && (isRoleAdmin || isRoleCliente) ? `
           <div class="exp-confirm-banner">
             <div style="display:flex;align-items:center;gap:12px">
               <span class="exp-confirm-banner-icon">${icon("check", 18)}</span>
               <div>
                 <strong>${isRoleCliente ? "SOFEIN ha creado este expediente para ti" : "Pendiente de confirmación del cliente"}</strong>
-                <p>${isRoleCliente ? "Revisa los datos, los suministros y los documentos, y confirma que todo está correcto." : `${escHTML(exp.cliente)} todavía no ha confirmado el expediente.`}</p>
+                <p>${isRoleCliente ? "Revisa los datos, los suministros y los documentos. El botón para confirmar está al final de la página." : `${escHTML(exp.cliente)} todavía no ha confirmado el expediente.`}</p>
               </div>
             </div>
             ${isRoleCliente ? `
-              <button class="admin-primary-button" type="button" data-confirm-exp="${exp.id}" style="white-space:nowrap">
-                ${icon("check", 14)} Confirmar expediente
-              </button>
+              <a class="admin-quiet-button" href="#dossierConfirmBottom" data-scroll-confirm style="white-space:nowrap">
+                ${icon("chevronDown", 14)} Ir a confirmar
+              </a>
             ` : `<span class="dossier-chip">Esperando al cliente</span>`}
           </div>
         ` : ""}
@@ -5666,7 +5715,7 @@
               <span>Fases${currentSum ? ` del suministro ${currentSum.id} (${currentSum.tipo})` : " del expediente"}</span>
             </span>
             <span style="font-size:0.76rem;color:var(--entity-accent);font-weight:650">
-              ${isCurrentContextClosed ? `Cerrado · 4/4 fases completadas` : `Fase activa: ${PHASES[activeEntityPhaseActual].num}. ${PHASES[activeEntityPhaseActual].name}`}
+              ${isCurrentContextClosed ? `Cerrado en la fase ${PHASES[activeEntityPhaseActual].num}. ${PHASES[activeEntityPhaseActual].name}` : isCurrentContextFinished ? `Finalizado · ${PHASES.length}/${PHASES.length} fases completadas` : `Fase activa: ${PHASES[activeEntityPhaseActual].num}. ${PHASES[activeEntityPhaseActual].name}`}
             </span>
           </div>
           <div class="dossier-stepper is-4-phases">
@@ -5681,16 +5730,16 @@
         ${selectorAboveMenuHTML}
 
         ${(isRoleCliente || isRoleProveedor) && activeDossierPhase === PHASES.length - 1 ? `
-          <div class="passport-cta-bar ${exp.cerrado ? "is-ready" : ""}">
+          <div class="passport-cta-bar ${v.isCompleted ? "is-ready" : ""}">
             <div class="passport-cta-copy">
               <span class="passport-cta-icon">${icon("award", 20)}</span>
               <div>
                 <strong>Certificado SOFEIN</strong>
-                <small>${exp.cerrado ? "Tu pasaporte con la trazabilidad completa del suministro ya está disponible." : "Se emitirá cuando SOFEIN cierre el expediente."}</small>
+                <small>${v.isCompleted ? "Tu certificado con la trazabilidad completa del suministro ya está disponible." : exp.cerrado ? "El expediente se cerró sin finalizar, así que no se emite certificado final." : "Se emitirá cuando SOFEIN finalice el expediente."}</small>
               </div>
             </div>
-            <button class="passport-cta-btn" type="button" ${exp.cerrado ? `data-switch-dossier-tab="passport"` : `disabled title="Disponible cuando SOFEIN cierre el expediente"`}>
-              ${icon(exp.cerrado ? "award" : "lock", 15)} Conseguir Certificado SOFEIN
+            <button class="passport-cta-btn" type="button" ${v.isCompleted ? `data-switch-dossier-tab="passport"` : `disabled title="Disponible cuando SOFEIN finalice el expediente"`}>
+              ${icon(v.isCompleted ? "award" : "lock", 15)} Conseguir Certificado SOFEIN
             </button>
           </div>
         ` : ""}
@@ -5732,6 +5781,18 @@
 
         <!-- Contenido de la Sección -->
         ${tabContent}
+
+        ${exp.confirmacionCliente === "pendiente" && isRoleCliente ? `
+          <div class="exp-confirm-bottom" id="dossierConfirmBottom">
+            <div>
+              <strong>¿Está todo correcto?</strong>
+              <p>Confirma solo después de revisar los datos generales, cada suministro y los documentos. Si ves algún error, avisa a SOFEIN antes de confirmar.</p>
+            </div>
+            <button class="admin-primary-button" type="button" data-confirm-exp="${exp.id}" style="white-space:nowrap">
+              ${icon("check", 14)} Confirmar expediente
+            </button>
+          </div>
+        ` : ""}
       </div>
     `;
   }
@@ -7058,11 +7119,13 @@
           suggest: () => uniqueCatalogValues("productos", "norma") }
       ],
       usageLabel: "Proveedores",
-      usage: item => {
+      usageList: item => {
         const key = (item.tipo || item.etiqueta || item.nombre || "").toLowerCase();
-        if (!key) return 0;
-        return DIRECTORIO_PROVEEDORES.filter(p => (p.suministros || []).some(s => s.toLowerCase() === key)).length;
-      }
+        if (!key) return [];
+        return DIRECTORIO_PROVEEDORES.filter(p => (p.suministros || []).some(s => s.toLowerCase() === key));
+      },
+      usageQuery: item => item.tipo || "",
+      usage: item => CATALOG_DEFS.productos.usageList(item).length
     },
     conformidades: {
       title: "Cumplimientos",
@@ -7079,7 +7142,9 @@
           suggest: () => uniqueCatalogValues("conformidades", "ambito", uniqueCatalogValues("productos", "tipo")) }
       ],
       usageLabel: "Proveedores",
-      usage: item => DIRECTORIO_PROVEEDORES.filter(p => (p.conformidades || p.homologaciones || []).includes(item.nombre)).length
+      usageList: item => DIRECTORIO_PROVEEDORES.filter(p => (p.conformidades || p.homologaciones || []).includes(item.nombre)),
+      usageQuery: item => item.nombre || "",
+      usage: item => CATALOG_DEFS.conformidades.usageList(item).length
     }
   };
 
@@ -7249,7 +7314,13 @@
           ${def.fields.map((f, idx) => `<td>${!toCatalogList(item[f.key]).length ? `<span class="catalog-empty">-</span>`
             : f.tag ? `<div class="catalog-tags">${renderCatalogTags(item[f.key])}</div>`
             : idx === 0 ? `<strong>${escHTML(item[f.key])}</strong>` : escHTML(item[f.key])}</td>`).join("")}
-          <td class="catalog-num">${def.usage(item)}</td>
+          <td class="catalog-num">${(() => {
+            // Vídeo de Flor: poder ir directamente a los proveedores que cumplen / suministran
+            const prvs = def.usageList ? def.usageList(item) : [];
+            const n = def.usageList ? prvs.length : def.usage(item);
+            if (!n || !def.usageQuery) return n;
+            return `<button type="button" class="catalog-usage-link" data-go="#admin/directorio?dirType=proveedores&q=${encodeURIComponent(def.usageQuery(item))}" title="${escHTML(prvs.map(p => p.nombre).join(" · "))}">${n} ${icon("chevron", 11)}</button>`;
+          })()}</td>
           <td><span class="catalog-status ${inactive ? "is-off" : "is-on"}">${inactive ? "Inactivo" : "Activo"}</span></td>
           <td class="catalog-actions">
             <button type="button" class="admin-quiet-button catalog-btn" data-cat-edit="${item.id}" data-cat-kind="${kind}" title="Editar">${icon("edit", 12)} Editar</button>
@@ -8607,7 +8678,7 @@
         desc: "Hoja de pedido formalizada, ensayos de laboratorio ENAC y logística de entrega"
       },
       {
-        phase: "Fase 4: Cierre",
+        phase: "Fase 4: Finalización",
         fecha: "16 jul 2026",
         actor: exp.destinatarioFinal,
         estado: "Recepción técnica y certificado",
@@ -8658,7 +8729,9 @@
     const pendingIncidents = exp.incidencias ? exp.incidencias.filter(i => !i.adendaId) : [];
 
     // El pasaporte solo se emite (sello, firmas) cuando el expediente está cerrado (Fase 7 completada).
-    const isClosed = !!exp.cerrado;
+    // Certificado final solo si el expediente está FINALIZADO (cerrado = interrumpido, sin certificado final)
+    const isClosedExp = !!exp.cerrado;
+    const isClosed = !isClosedExp && getExpVisualMeta(exp, "admin").isCompleted;
     const doneCount = isClosed ? PHASES.length : exp.faseActual;
     if (exp.hitosFechas) certifiedMilestones.forEach((m, i) => { if (exp.hitosFechas[i]) m.fecha = exp.hitosFechas[i]; });
     // Los ensayos solo existen una vez completada la fase 4 (Fabricación & Calidad).
@@ -8730,7 +8803,7 @@
         </header>
 
         <div class="cert-status-row">
-          <span class="cert-status-pill${isClosed ? " is-final" : ""}">${isClosed ? "Certificado final" : "Borrador: suministro en curso"}</span>
+          <span class="cert-status-pill${isClosed ? " is-final" : ""}">${isClosed ? "Certificado final" : isClosedExp ? "Expediente cerrado sin finalizar" : "Borrador: suministro en curso"}</span>
         </div>
 
         <!-- 1. Resumen del suministro -->
@@ -8826,7 +8899,7 @@
         </div>
 
         <div class="passport-actions-bar">
-          <button class="admin-primary-button" type="button" data-print-passport ${isClosed ? "" : 'disabled title="Disponible al cerrar el expediente"'}>
+          <button class="admin-primary-button" type="button" data-print-passport ${isClosed ? "" : 'disabled title="Disponible al finalizar el expediente"'}>
             ${icon("award", 16)} Descargar Certificado SOFEIN (PDF)
           </button>
           <button class="admin-quiet-button" type="button" data-toast="Generando paquete ZIP con toda la documentación del expediente...">
@@ -9871,6 +9944,19 @@
     document.querySelectorAll("[data-sign-incident-party]").forEach(btn => {
       btn.addEventListener("click", () => openSignIncidentModal(btn.dataset.expId, btn.dataset.incidentId, btn.dataset.signIncidentParty));
     });
+    document.querySelectorAll("[data-scroll-confirm]").forEach(a => {
+      a.addEventListener("click", e => {
+        e.preventDefault();
+        document.getElementById("dossierConfirmBottom")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    });
+    document.querySelectorAll("[data-dismiss-accepted-banner]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const exp = getActiveExpediente(btn.dataset.dismissAcceptedBanner);
+        if (exp) exp.confirmacionAvisoPendienteAdmin = false;
+        renderApp();
+      });
+    });
     // El cliente confirma el expediente que SOFEIN creó para él
     document.querySelectorAll("[data-confirm-exp]").forEach(btn => {
       btn.addEventListener("click", () => {
@@ -9880,7 +9966,15 @@
         exp.confirmacionCliente = "confirmado";
         exp.confirmacionClienteFecha = todayDocDate();
         addExpedienteCambioLog(exp, { tipo: "Confirmación del cliente", suministro: "Expediente", titulo: `${exp.cliente} confirma el expediente` });
-        showToast(`✓ Expediente ${exp.id} confirmado`);
+        // Aviso a SOFEIN (Flor, vídeo 24/11): que al volver a entrar sepa qué ha aceptado el cliente
+        pushAutoNotice({
+          exp, roles: ["admin"], categoria: "Confirmación del cliente", tagClass: "complete",
+          titulo: `El cliente ha aceptado el expediente ${exp.id}`,
+          descripcion: `${exp.cliente} ha revisado y confirmado los datos, suministros y documentos de «${exp.tituloGenerico || exp.id}».`,
+          accion: "Ver expediente", tab: "deliverables"
+        });
+        exp.confirmacionAvisoPendienteAdmin = true;
+        showToast(`✓ Expediente ${exp.id} confirmado. SOFEIN recibe el aviso.`);
         renderApp();
       });
     });
@@ -11077,14 +11171,14 @@
           showToast(`✓ Fase ${currentIdx + 1} completada. Avanzado a ${PHASES[nextIdx].num}. ${PHASES[nextIdx].name}`);
           renderApp();
         } else {
-          // Si está en la última fase (Fase 4: Cierre), marca finalizado/cerrado
+          // Si está en la última fase (Fase 4: Finalización), marca finalizado/cerrado
           if (currentSum && expSuministros.length > 1) {
             currentSum.estado = "finalizado";
             currentSum.accionesPendientes = 0;
             showToast(`✓ Fase 4 completada para el suministro ${currentSum.id}.`);
           } else {
             exp.finalizado = true;
-            showToast(`✓ Fase 4 (Cierre) completada para el expediente ${exp.id}.`);
+            showToast(`✓ Fase 4 (Finalización) completada para el expediente ${exp.id}.`);
           }
           renderApp();
         }
@@ -11929,9 +12023,19 @@
                   : `¿Confirmas que deseas <b>cerrar</b> el expediente <b>${exp.id}</b> en este momento? Podrás volver a hacer clic cuando quieras si necesitas reabrirlo.`
                 }
               </p>
+              ${isReopen ? "" : `
+                <p style="margin:0;font-size:0.76rem;color:var(--entity-muted);line-height:1.45">Cerrar es interrumpir el expediente antes de finalizarlo. Las fases quedan como están y no se emite certificado final. Para terminarlo con normalidad, completa la fase 4. Finalización.</p>
+                <label style="display:grid;gap:6px;font-size:0.74rem;font-weight:600;color:var(--entity-muted)">
+                  Motivo del cierre
+                  <select name="motivoCierre" required class="create-exp-select" style="height:36px">
+                    <option value="">Elige un motivo…</option>
+                    ${MOTIVOS_CIERRE.map(m => `<option value="${m.id}">${m.label}</option>`).join("")}
+                  </select>
+                </label>
+              `}
               <label style="display:grid;gap:6px;font-size:0.74rem;font-weight:600;color:var(--entity-muted)">
-                Motivo o anotación para el Registro (opcional)
-                <input name="motivo" placeholder="${isReopen ? "Ej: Reapertura para adjuntar adenda complementaria" : "Ej: Cierre administrativo validado por SOFEIN"}" style="height:36px;padding:0 10px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.8rem" />
+                ${isReopen ? "Motivo de la reapertura (opcional)" : "Detalle del cierre (lo verán SOFEIN, el cliente y el proveedor)"}
+                <input name="motivo" placeholder="${isReopen ? "Ej: Reapertura para adjuntar adenda complementaria" : "Ej: Adif suspende la obra y el cliente anula el pedido"}" style="height:36px;padding:0 10px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.8rem" />
               </label>
             </div>
             <div class="procurement-modal-footer">
@@ -11963,6 +12067,8 @@
         exp.finalizado = false;
         exp.estado = "review";
         exp.fechaCierre = null;
+        exp.motivoCierre = null;
+        exp.motivoCierreDetalle = "";
         if (exp.faseActual >= PHASES.length - 1) {
           exp.faseActual = PHASES.length - 2; // Gestión del pedido
         }
@@ -11982,22 +12088,31 @@
         close();
         showToast(`✓ Expediente ${exp.id} reabierto correctamente.`);
       } else {
+        // Cerrar = interrumpir: las fases se quedan donde estaban (no es una finalización)
+        const motivoCierre = String(form.get("motivoCierre") || "otro");
         exp.cerrado = true;
         exp.estado = "complete";
-        exp.faseActual = PHASES.length - 1;
         exp.fechaCierre = today;
-        activeDossierPhase = PHASES.length - 1;
+        exp.motivoCierre = motivoCierre;
+        exp.motivoCierreDetalle = motivo;
         SUMINISTROS.filter(s => s.expId === exp.id).forEach(s => {
+          if (s.estado === "finalizado") return;
           s.estado = "cerrado";
-          s.faseActual = PHASES.length - 1;
-          s.faseNombre = `${PHASES.length}. ${PHASES[PHASES.length - 1].name}`;
+          s.motivoCierre = motivoCierre;
           s.accionesPendientes = 0;
         });
         addExpedienteCambioLog(exp, {
           tipo: "Cierre de expediente",
           suministro: "Todos",
-          titulo: `Expediente ${exp.id} cerrado por SOFEIN Admin`,
-          detalle: motivo || "Cierre formal del expediente y sus suministros."
+          titulo: `Expediente ${exp.id} cerrado por SOFEIN Admin: ${getMotivoCierreLabel(exp)}`,
+          detalle: motivo || getMotivoCierreLabel(exp)
+        });
+        pushAutoNotice({
+          exp, roles: ["cliente", "proveedor"],
+          categoria: "Cierre", tagClass: "rejected",
+          titulo: `Expediente ${exp.id} cerrado`,
+          descripcion: `Motivo: ${getMotivoCierreLabel(exp)}${motivo ? `. ${motivo}` : ""}`,
+          accion: "Ver expediente", tab: "deliverables"
         });
         close();
         showToast(`✓ Expediente ${exp.id} cerrado por SOFEIN Admin.`);
