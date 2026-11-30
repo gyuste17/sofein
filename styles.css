@@ -10122,3 +10122,33 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .catalog-usage-link:hover { background: rgba(124, 221, 101, 0.12); }
 /* Avisos más visibles en el menú */
 .admin-nav-link.is-avisos-link b { background: #f59e0b; color: #1c1300; font-weight: 700; }
+/* Acciones pendientes explicadas (vídeo de Flor) */
+.exp-v2-pending {
+  display: flex; align-items: flex-start; gap: 7px; margin: -2px 0 8px; padding: 6px 9px; border-radius: 6px;
+  background: rgba(245, 158, 11, 0.10); border: 1px solid rgba(245, 158, 11, 0.28);
+  color: var(--entity-text); font-size: 0.72rem; line-height: 1.35; text-transform: none !important; letter-spacing: 0 !important;
+}
+.exp-v2-pending b { font-weight: 700; color: #d97706; }
+.exp-v2-pending em { font-style: normal; color: var(--entity-muted); white-space: nowrap; }
+.exp-v2-pending-dot { flex: none; width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: #f59e0b; }
+.exp-pending-panel {
+  margin-bottom: 18px; padding: 12px 16px; border-radius: 10px;
+  background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.32);
+}
+.exp-pending-panel-head { display: flex; align-items: center; gap: 8px; color: #d97706; font-size: 0.84rem; }
+.exp-pending-panel-head strong { color: var(--entity-text); }
+.exp-pending-panel ul { margin: 8px 0 0; padding: 0 0 0 22px; display: grid; gap: 4px; }
+.exp-pending-panel li { font-size: 0.79rem; color: var(--entity-text); }
+.exp-pending-panel a { color: var(--entity-text); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+.exp-pending-panel a:hover { color: var(--entity-accent); text-decoration: underline; }
+.create-exp-visibility { text-transform: none !important; letter-spacing: 0 !important; display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: rgba(100,116,139,.14); color: var(--entity-muted); font-size: 0.66rem; font-weight: 600; }
+/* Resumen de creación: grupo y subgrupo ocupan dos columnas */
+.create-exp-summary-grid > div.is-wide { grid-column: span 2; }
+.create-exp-summary-grid > div.is-wide strong { font-size: 0.9rem; line-height: 1.35; }
+@media (max-width: 720px) { .create-exp-summary-grid > div.is-wide { grid-column: 1 / -1; } }
+.create-exp-visibility-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: -6px; font-size: 0.76rem; color: var(--entity-muted); }
+.create-exp-visibility-picker > span { font-weight: 650; }
+.create-exp-visibility-picker label { display: inline-flex; align-items: center; gap: 5px; color: var(--entity-text); cursor: pointer; }
+.exp-v2-card .exp-v2-pending span, .exp-v2-card .exp-v2-pending b, .exp-v2-card .exp-v2-pending em,
+.exp-v2-card .exp-v2-close-reason span, .exp-v2-card .exp-v2-close-reason b,
+.exp-v2-label .create-exp-visibility { text-transform: none !important; letter-spacing: 0 !important; font-size: inherit; }

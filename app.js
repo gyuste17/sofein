@@ -825,6 +825,16 @@
   const escHTML = str => String(str ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 
   // Opciones del selector "Tipo de Suministro" del constructor de expedientes
+  // Subgrupo del suministro (vídeo de Flor): subtipos del catálogo de Productos para el tipo elegido
+  function renderSubtipoOptions(tipo) {
+    const subs = [...new Set(getActiveProductos()
+      .filter(p => (p.tipo || p.etiqueta || p.nombre) === tipo)
+      .map(p => (p.subtipo || "").trim())
+      .filter(x => x && x !== "-"))];
+    if (!subs.length) return `<option value="">Sin subtipos en el catálogo</option>`;
+    return `<option value="">Elige el subtipo…</option>` + subs.map(x => `<option value="${escHTML(x)}">${escHTML(x)}</option>`).join("");
+  }
+
   function renderProductoOptions() {
     const tipos = [...new Set(getActiveProductos().map(p => p.tipo || p.etiqueta || p.nombre))];
     if (!tipos.length) return `<option value="Otros">Otros</option>`;
@@ -2074,6 +2084,9 @@
     }
   };
 
+  // Destinatario final: dato interno de SOFEIN (vídeo de Flor). Cliente y proveedor no lo ven.
+  function canRoleSeeDestino(role) { return role === "admin" || role === "destinatario"; }
+
   // Motivos de cierre (Flor, vídeo 24/11): cerrado = interrumpido antes de finalizar
   const MOTIVOS_CIERRE = [
     { id: "sin_acuerdo_proveedor", label: "No hay acuerdo con el proveedor" },
@@ -2129,28 +2142,67 @@
     return out;
   }
 
-  // Acciones pendientes que competen exclusivamente al perfil indicado
-  function hasExpPendingActionForRole(exp, role = "admin") {
+  // Acciones pendientes que competen al perfil indicado, con su motivo (vídeo de Flor: «qué acciones hay, de un vistazo»)
+  // Cada acción: { label, go } — go = ruta del front para ir directamente.
+  function getExpPendingActions(exp, role = "admin") {
+    const out = [];
+    const base = `#${role}/expedientes/${exp.id}`;
+    const sums = SUMINISTROS.filter(s => s.expId === exp.id);
+    const sel = s => `#${role}/selector/${exp.id}?sum=${s.id}`;
+    const docsOf = owner => getReachedDeliverables(exp).filter(d => d.owner === owner);
+    const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
     if (role === "cliente") {
-      const incPendienteFirma = (exp.incidencias || []).some(i => !i.adendaId && !i.firmaCliente && i.firmaSofein);
-      const docsPendientes = getReachedDeliverables(exp).some(d => d.owner === "Cliente" && d.state !== "complete");
-      const matchingPendiente = SUMINISTROS.some(s => s.expId === exp.id && s.matching && (
-        (s.matching.faseSelector === "seleccion_cliente" && !s.matching.seleccionClienteEnviada) ||
-        (s.matching.faseSelector === "comparativa" && !s.matching.adjudicacionConfirmadaCliente)
-      ));
-      return incPendienteFirma || docsPendientes || matchingPendiente;
+      if (exp.confirmacionCliente === "pendiente") out.push({ label: "Confirmar el expediente que ha creado SOFEIN", go: base });
+      (exp.incidencias || []).filter(i => !i.adendaId && !i.firmaCliente && i.firmaSofein)
+        .forEach(i => out.push({ label: `Firmar el registro ${i.id}`, go: `${base}?tab=incidents` }));
+      const docs = docsOf("Cliente").filter(d => d.state !== "complete");
+      if (docs.length) out.push({ label: `Subir o corregir ${plural(docs.length, "documento", "documentos")}`, go: `${base}?tab=deliverables` });
+      sums.forEach(s => {
+        const m = s.matching; if (!m) return;
+        if (m.faseSelector === "seleccion_cliente" && !m.seleccionClienteEnviada) out.push({ label: `Elegir a qué proveedores pedir oferta (${s.id})`, go: sel(s) });
+        if (m.faseSelector === "comparativa" && !m.adjudicacionConfirmadaCliente) out.push({ label: `Comparar ofertas y elegir proveedor (${s.id})`, go: sel(s) });
+      });
+      return out;
     }
     if (role === "proveedor") {
-      const incPendienteFirma = (exp.incidencias || []).some(i => !i.adendaId && !i.firmaProveedor && i.firmaSofein);
-      const docsPendientes = getReachedDeliverables(exp).some(d => d.owner === "Proveedor" && (d.state === "pending" || d.state === "rejected"));
-      const sumConAcciones = getExpSuministrosForRole(exp, "proveedor").some(s => (s.accionesPendientes || 0) > 0);
-      return incPendienteFirma || docsPendientes || sumConAcciones;
+      (exp.incidencias || []).filter(i => !i.adendaId && !i.firmaProveedor && i.firmaSofein)
+        .forEach(i => out.push({ label: `Firmar el registro ${i.id}`, go: `${base}?tab=incidents` }));
+      const docs = docsOf("Proveedor").filter(d => d.state === "pending" || d.state === "rejected");
+      if (docs.length) out.push({ label: `Subir o corregir ${plural(docs.length, "documento", "documentos")}`, go: `${base}?tab=deliverables` });
+      if (!out.length) getExpSuministrosForRole(exp, "proveedor").forEach(s => {
+        const n = s.accionesPendientes || 0;
+        if (n > 0) out.push({ label: `${plural(n, "acción pendiente", "acciones pendientes")} en ${s.id} (${s.tipo})`, go: `${base}?sumId=${s.id}` });
+      });
+      return out;
     }
+    // SOFEIN
+    if (exp.estado === "pending_validation") out.push({ label: "Validar la solicitud del cliente", go: base });
+    (exp.incidencias || []).filter(i => !i.adendaId).forEach(i => {
+      const falta = [!i.firmaCliente && "cliente", !i.firmaProveedor && "proveedor"].filter(Boolean);
+      out.push({ label: `Registro ${i.id} abierto${falta.length ? ` (falta firma del ${falta.join(" y del ")})` : ""}`, go: `${base}?tab=incidents` });
+    });
+    const docsRev = getReachedDeliverables(exp).filter(d => d.state === "review");
+    if (docsRev.length) out.push({ label: `Validar ${plural(docsRev.length, "documento", "documentos")} en revisión`, go: `${base}?tab=deliverables` });
+    sums.forEach(s => {
+      const m = s.matching;
+      if ((s.faseActual ?? exp.faseActual) !== 1 || s.estado !== "activo" && s.estado) return;
+      if (!m || m.faseSelector === "preseleccion") out.push({ label: `Buscar y preseleccionar proveedores (${s.id})`, go: m ? sel(s) : base });
+      else if (m.faseSelector === "peticion_cotizaciones") out.push({ label: `Revisar y validar las ofertas recibidas (${s.id})`, go: sel(s) });
+      else if (m.faseSelector === "comparativa" && m.adjudicacionConfirmadaCliente) out.push({ label: `Validar la adjudicación elegida por el cliente (${s.id})`, go: sel(s) });
+      else if (m.faseSelector === "adjudicado") out.push({ label: `Completar la fase de Proveedores y pasar a Gestión del pedido (${s.id})`, go: `${base}?sumId=${s.id}` });
+    });
+    if (!out.length) sums.forEach(s => {
+      const n = (s.accionesPendientesRol && s.accionesPendientesRol.admin) || 0;
+      if (n > 0 && s.estado !== "cerrado" && s.estado !== "finalizado") out.push({ label: `${plural(n, "acción pendiente", "acciones pendientes")} en ${s.id} (${s.tipo}, fase ${PHASES[Math.min(s.faseActual ?? 0, PHASES.length - 1)].name})`, go: `${base}?sumId=${s.id}` });
+    });
+    if (!out.length && exp.faseActual === 1 && !sums.length) out.push({ label: "Completar la fase de Proveedores", go: base });
+    return out;
+  }
+
+  function hasExpPendingActionForRole(exp, role = "admin") {
     const preset = EXP_GENERIC_META[exp.id] || {};
-    const hasOpenInc = (exp.incidencias || []).some(i => !i.adendaId);
-    return preset.forcePendingAction !== undefined
-      ? preset.forcePendingAction
-      : (exp.estado === "pending_validation" || hasOpenInc || exp.faseActual === 1);
+    if (role === "admin" && preset.forcePendingAction === false) return false;
+    return getExpPendingActions(exp, role).length > 0;
   }
 
   function getExpVisualMeta(exp, role = "admin") {
@@ -2288,6 +2340,15 @@
             <span><b>Cerrado${exp.fechaCierre ? ` el ${escHTML(exp.fechaCierre)}` : ""}:</b> ${escHTML(getMotivoCierreLabel(exp) || "motivo sin indicar")}</span>
           </div>
         ` : ""}
+        ${v.hasPendingAction ? (() => {
+          const acts = getExpPendingActions(exp, role);
+          if (!acts.length) return "";
+          return `
+            <div class="exp-v2-pending" title="${escHTML(acts.map(a => "• " + a.label).join(" "))}">
+              <span class="exp-v2-pending-dot"></span>
+              <span><b>Pendiente:</b> ${escHTML(acts[0].label)}${acts.length > 1 ? ` <em>+${acts.length - 1} más</em>` : ""}</span>
+            </div>`;
+        })() : ""}
 
         <!-- Fila 3: Datos estructurados -->
         <div class="exp-v2-data-grid">
@@ -2302,10 +2363,10 @@
             <span class="exp-v2-label">Cliente</span>
             <strong class="exp-v2-val" title="${exp.cliente}">${exp.cliente}</strong>
           </div>
-          <div class="exp-v2-data-row">
+          ${canRoleSeeDestino(role) ? `<div class="exp-v2-data-row">
             <span class="exp-v2-label">Destino</span>
             <strong class="exp-v2-val" title="${exp.destinatarioFinal}">${exp.destinatarioFinal}</strong>
-          </div>
+          </div>` : ""}
           <div class="exp-v2-data-row">
             <span class="exp-v2-label">Presupuesto est.</span>
             <strong class="exp-v2-val">${v.presupuesto}</strong>
@@ -2464,10 +2525,12 @@
             ${uniqueClientes.map(c => `<option value="${c}" ${expCardFilters.cliente === c ? "selected" : ""}>${c}</option>`).join("")}
           </select>
 
+          ${canRoleSeeDestino(activeRole) ? `
           <select class="exp-filter-select ${expCardFilters.destino !== "all" ? "is-filtered" : ""}" data-exp-card-filter="destino" aria-label="Destino">
             <option value="all" ${expCardFilters.destino === "all" ? "selected" : ""}>Destino</option>
             ${uniqueDestinos.map(d => `<option value="${d}" ${expCardFilters.destino === d ? "selected" : ""}>${d}</option>`).join("")}
           </select>
+          ` : ""}
 
           <select class="exp-filter-select ${expCardFilters.presupuesto !== "all" ? "is-filtered" : ""}" data-exp-card-filter="presupuesto" aria-label="Presupuesto estimado">
             <option value="all" ${expCardFilters.presupuesto === "all" ? "selected" : ""}>Presupuesto</option>
@@ -3274,8 +3337,8 @@
         </div>
         <div class="create-exp-grid-3" style="margin-bottom:10px">
           <label class="create-exp-label">
-            Tipo de Suministro
-            <select name="suministro_material_${idx}" class="create-exp-select" required>
+            Tipo de suministro (grupo)
+            <select name="suministro_material_${idx}" class="create-exp-select" required data-sum-tipo>
               ${renderProductoOptions()}
             </select>
           </label>
@@ -3290,12 +3353,18 @@
         </div>
         <div class="create-exp-grid-3" style="margin-bottom:10px">
           <label class="create-exp-label">
+            Subtipo (subgrupo)
+            <select name="suministro_subtipo_${idx}" class="create-exp-select" data-sum-subtipo>
+              ${renderSubtipoOptions((getActiveProductos()[0] || {}).tipo || "")}
+            </select>
+          </label>
+          <label class="create-exp-label">
             Fecha solicitada por el cliente <span class="create-exp-hint" title="Es la fecha en la que el cliente pide la mercancía en destino. La fecha real de entrega se acuerda después con el proveedor.">ⓘ</span>
             <input type="date" name="suministro_fecha_${idx}" class="create-exp-input suministro-fecha-input" value="${defaultDate}" />
           </label>
         </div>
         <label class="create-exp-label" style="margin-bottom:10px">
-          Especificaciones
+          <span>Especificaciones ${renderVisibilityHint("SOFEIN, el cliente y los proveedores a los que se pida oferta")}</span>
           <textarea name="suministro_especificaciones_${idx}" class="create-exp-input create-exp-textarea" rows="4" placeholder="Describe el suministro con el detalle necesario: material, dimensiones, normativa, tolerancias, condiciones de entrega…"></textarea>
         </label>
         ${renderCreateAttachHTML("suministro", isRoleAdmin)}
@@ -3321,7 +3390,13 @@
     const rows = Array.from(document.querySelectorAll("#suministrosContainer .suministro-item"));
     const budgets = rows.map(r => parseBudgetNumber(r.querySelector('[name^="suministro_presupuesto"]')?.value || "")).filter(n => n > 0);
     const dates = rows.map(r => r.querySelector('[name^="suministro_fecha"]')?.value).filter(Boolean).sort();
+    const items = rows.map(r => {
+      const tipo = r.querySelector("[data-sum-tipo]")?.value || "";
+      const sub = r.querySelector("[data-sum-subtipo]")?.value || "";
+      return sub ? `${tipo} › ${sub}` : tipo;
+    }).filter(Boolean);
     return {
+      items,
       count: rows.length,
       budget: budgets.length ? budgets.reduce((a, b) => a + b, 0) : 0,
       first: dates[0] || "",
@@ -3334,9 +3409,8 @@
     if (!box) return;
     const t = readCreateExpTotals();
     box.querySelector('[data-summary="count"]').textContent = t.count;
-    box.querySelector('[data-summary="budget"]').textContent = t.budget ? formatEuro(t.budget) : "-";
+    box.querySelector('[data-summary="items"]').textContent = t.items.length ? t.items.join(" · ") : "-";
     box.querySelector('[data-summary="first"]').textContent = t.first ? formatIsoDateEs(t.first) : "-";
-    box.querySelector('[data-summary="last"]').textContent = t.last ? formatIsoDateEs(t.last) : "-";
   }
 
   function renderCreateExpedienteView(creatorRole) {
@@ -3391,13 +3465,13 @@
                 `}
               </label>
 
-              <label class="create-exp-label">
-                Destinatario final / Administrador de la infraestructura
+              ${isRoleAdmin ? `<label class="create-exp-label">
+                <span>Destinatario final / Administrador de la infraestructura <small class="create-exp-visibility">${icon("lock", 11)} Solo SOFEIN</small></span>
                 <input name="destinatarioFinal" class="create-exp-input" list="destinatarioFinalList" required autocomplete="off" placeholder="Escribe o elige un destinatario" />
                 <datalist id="destinatarioFinalList">
                   ${getDestinatarioSuggestions().map(d => `<option value="${escHTML(d)}"></option>`).join("")}
                 </datalist>
-              </label>
+              </label>` : ""}
             </div>
           </div>
         </section>
@@ -3429,9 +3503,17 @@
 
           <div style="display:grid;gap:14px">
             <label class="create-exp-label">
-              Notas
-              <textarea name="notasExpediente" class="create-exp-input create-exp-textarea" rows="3" placeholder="Añade notas o comentarios adicionales del expediente. Las verán SOFEIN y el cliente en la cabecera del expediente."></textarea>
+              <span>Notas del expediente ${isRoleAdmin ? "" : renderVisibilityHint("SOFEIN y tú")}</span>
+              <textarea name="notasExpediente" class="create-exp-input create-exp-textarea" rows="3" placeholder="${isRoleAdmin ? "Notas del expediente. Elige abajo quién puede verlas; sin marcar nada, son una anotación interna de SOFEIN." : "Añade notas o comentarios para SOFEIN."}"></textarea>
             </label>
+            ${isRoleAdmin ? `
+              <div class="create-exp-visibility-picker">
+                <span>¿Quién puede ver estas notas?</span>
+                <label><input type="checkbox" checked disabled /> SOFEIN</label>
+                <label><input type="checkbox" name="notasVisCliente" /> Cliente</label>
+                <label><input type="checkbox" name="notasVisProveedor" /> Proveedor</label>
+              </div>
+            ` : ""}
 
             ${renderCreateAttachHTML("general", isRoleAdmin)}
           </div>
@@ -3442,9 +3524,8 @@
           <div class="create-exp-card-head"><div><h3>${icon("activity", 18)} Resumen del expediente</h3></div></div>
           <div class="create-exp-summary-grid">
             <div><span>Suministros</span><strong data-summary="count">1</strong></div>
-            <div><span>Presupuesto total</span><strong data-summary="budget">-</strong></div>
-            <div><span>Primera entrega</span><strong data-summary="first">-</strong></div>
-            <div><span>Última entrega</span><strong data-summary="last">-</strong></div>
+            <div class="is-wide"><span>Qué se suministra (grupo › subgrupo)</span><strong data-summary="items">-</strong></div>
+            <div><span>Fecha solicitada más próxima</span><strong data-summary="first">-</strong></div>
           </div>
         </section>
 
@@ -3639,7 +3720,7 @@
           ${item("Expediente", exp.id)}
           ${item("Nombre del expediente", escHTML(getExpVisualMeta(exp).tituloGenerico))}
           ${item("Cliente", escHTML(sum.cliente || exp.cliente))}
-          ${item("Destino", escHTML(sum.destino || exp.destinatarioFinal))}
+          ${canRoleSeeDestino(activeRole) ? item("Destino", escHTML(sum.destino || exp.destinatarioFinal)) : ""}
           ${item("Descripción", escHTML(sum.descripcion || sum.especificaciones || "—"), true)}
           ${item("Especificaciones", escHTML(sum.especificaciones || "—"), true)}
         </div>
@@ -3694,7 +3775,12 @@
   `;
 
   // Caja de texto libre del selector (indicaciones de SOFEIN, requisitos del cliente). Se guarda al escribir.
-  function renderSelNoteBox({ field, ref, editable, hidden = false, label, hint = "", placeholder = "", value = "" }) {
+  // Etiqueta «Lo verán: …» para que quede claro quién lee cada caja de texto (vídeo de Flor)
+  function renderVisibilityHint(text) {
+    return `<small class="create-exp-visibility">${icon("eye", 11)} Lo verán: ${escHTML(text)}</small>`;
+  }
+
+  function renderSelNoteBox({ field, ref, editable, hidden = false, label, hint = "", placeholder = "", value = "", visibility = "" }) {
     if (hidden) return "";
     if (!editable) {
       return `
@@ -3705,7 +3791,7 @@
     }
     return `
       <label class="selector-note-box">
-        <span class="selector-note-label">${escHTML(label)}</span>
+        <span class="selector-note-label">${escHTML(label)} ${visibility ? renderVisibilityHint(visibility) : ""}</span>
         ${hint ? `<small class="selector-note-hint">${escHTML(hint)}</small>` : ""}
         <textarea class="create-exp-input" rows="2" maxlength="1500" data-sel-note="${field}" ${ref} placeholder="${escHTML(placeholder)}" style="height:auto;padding:9px 12px;resize:vertical">${escHTML(value || "")}</textarea>
       </label>`;
@@ -3821,7 +3907,7 @@
                 </div>
               </div>
               <label class="create-exp-label" style="margin-bottom:16px">
-                <span>Anotaciones / Condicionantes</span>
+                <span>Anotaciones / Condicionantes ${renderVisibilityHint("SOFEIN y el cliente, en la comparativa")}</span>
                 <small class="selector-note-hint">¿Algún comentario, condicionante o compromiso adicional que quieras indicar en tu oferta?</small>
                 <textarea class="create-exp-input" id="quoteNotes" rows="3" maxlength="1500" ${isClosed ? "disabled" : ""} placeholder="Ej: precio sujeto a pedido mínimo de 5.000 uds; transporte incluido hasta 300 km" style="height:auto;padding:9px 12px;resize:vertical">${escHTML(q?.anotaciones || "")}</textarea>
               </label>
@@ -3906,10 +3992,11 @@
           ${renderSelNoteBox({ field: "comentariosClientePreseleccion", ref, editable: clienteEditable,
               hidden: isRoleAdmin && !matching.comentariosClientePreseleccion,
               label: isRoleCliente ? "¿Algún otro requisito que considere imprescindible a la hora de elegir proveedor?" : "Requisitos adicionales indicados por el cliente",
-              placeholder: "Ej: experiencia previa en obras de Adif; entrega en dos tramos" , value: matching.comentariosClientePreseleccion })}
+              placeholder: "Ej: experiencia previa en obras de Adif; entrega en dos tramos" , value: matching.comentariosClientePreseleccion, visibility: "SOFEIN y tú" })}
           ${isRoleAdmin ? renderSelNoteBox({ field: "notasAdminProveedores", ref, editable: open,
               label: "Indicaciones de SOFEIN para los proveedores",
-              hint: "Se incluirán en la petición de cotización que reciba cada proveedor.",
+              hint: "Se incluirán en la petición de cotización que reciba cada proveedor. El cliente no las ve.",
+              visibility: "todos los proveedores a los que se pida oferta",
               placeholder: "Ej: indicar el plazo por tramos; incluir transporte y descarga a pie de vía", value: matching.notasAdminProveedores }) : ""}
           ${selectorActionBar(
             "Confirmación de preselección y petición de ofertas",
@@ -4039,7 +4126,7 @@
         ${renderSelNoteBox({ field: "comentariosClienteSeleccion", ref, editable: clienteEditable,
             hidden: !isRoleCliente && !matching.comentariosClienteSeleccion,
             label: isRoleCliente ? "¿Algún otro requisito que considere imprescindible a la hora de elegir este proveedor?" : "Requisitos adicionales indicados por el cliente",
-            placeholder: "Ej: confirmar disponibilidad de camión grúa en obra", value: matching.comentariosClienteSeleccion })}
+            placeholder: "Ej: confirmar disponibilidad de camión grúa en obra", value: matching.comentariosClienteSeleccion, visibility: "SOFEIN y tú" })}
 
         <section class="selector-reqs-box">
           <strong>Requisitos contractuales exigibles al proveedor</strong>
@@ -4126,7 +4213,6 @@
                   <th>Suministro</th>
                   <th>Unidades</th>
                   <th>Cliente</th>
-                  <th>Destino</th>
                   <th>Fecha solicitada</th>
                   <th>Estado</th>
                   <th></th>
@@ -4139,7 +4225,6 @@
                     <td><strong>${escHTML(sum.tipo)}</strong><br><small style="color:var(--entity-muted)">${sum.id}</small></td>
                     <td>${escHTML(sum.unidades || "—")}</td>
                     <td>${escHTML(sum.cliente || exp.cliente)}</td>
-                    <td>${escHTML(sum.destino || exp.destinatarioFinal)}</td>
                     <td><span class="doc-tbl-date">${sum.fechaEntrega || "—"}</span></td>
                     <td>${renderQuoteEstadoBadge(estado)}</td>
                     <td><button class="admin-primary-button" type="button" data-go="#proveedor/selector/${exp.id}?sum=${sum.id}" style="white-space:nowrap">${icon("file", 13)} Abrir Cotización</button></td>
@@ -5607,6 +5692,18 @@
           </div>
         ` : ""}
 
+        ${(() => {
+          const acts = (!exp.cerrado && v.hasPendingAction) ? getExpPendingActions(exp, activeRole) : [];
+          if (!acts.length) return "";
+          return `
+            <div class="exp-pending-panel">
+              <div class="exp-pending-panel-head">${icon("alert", 15)} <strong>${acts.length === 1 ? "Tienes 1 acción pendiente" : `Tienes ${acts.length} acciones pendientes`}</strong></div>
+              <ul>
+                ${acts.map(a => `<li><a href="${a.go}" data-go="${a.go}">${escHTML(a.label)} ${icon("chevron", 11)}</a></li>`).join("")}
+              </ul>
+            </div>`;
+        })()}
+
         ${isRoleAdmin && exp.confirmacionAvisoPendienteAdmin ? `
           <div class="exp-confirm-banner is-accepted" data-exp-accepted-banner="${exp.id}">
             <div style="display:flex;align-items:center;gap:12px">
@@ -5678,10 +5775,10 @@
               <span class="exp-v2-label">${summaryBudgetLabel}</span>
               <strong class="exp-v2-val">${summaryBudgetVal}</strong>
             </div>
-            <div class="dossier-exp-summary-item">
+            ${canRoleSeeDestino(activeRole) ? `<div class="dossier-exp-summary-item">
               <span class="exp-v2-label">Destino</span>
               <strong class="exp-v2-val" title="${exp.destinatarioFinal}">${exp.destinatarioFinal}</strong>
-            </div>
+            </div>` : ""}
             <div class="dossier-exp-summary-item">
               <span class="exp-v2-label">Cliente (constructor)</span>
               <strong class="exp-v2-val" title="${exp.cliente}">${exp.cliente}</strong>
@@ -5694,9 +5791,9 @@
               </div>
             </div>
           </div>
-          ${exp.notas && (isRoleAdmin || isRoleCliente) ? `
+          ${exp.notas && (isRoleAdmin || (exp.notasVisibleTo || ["admin", "cliente"]).includes(activeRole)) ? `
             <div class="dossier-exp-notes">
-              <span class="exp-v2-label">${icon("edit", 12)} Notas del expediente</span>
+              <span class="exp-v2-label">${icon("edit", 12)} Notas del expediente ${isRoleAdmin ? renderVisibilityHint((exp.notasVisibleTo || ["admin", "cliente"]).length === 1 ? "solo SOFEIN (interna)" : ["SOFEIN", ...(exp.notasVisibleTo || ["admin", "cliente"]).filter(r => r !== "admin").map(r => r === "cliente" ? "cliente" : "proveedor")].join(", ")) : ""}</span>
               <p>${escHTML(exp.notas)}</p>
             </div>
           ` : ""}
@@ -6484,7 +6581,7 @@
       Object.values(suministrosFilters).some(v => v !== "all");
 
     // Columnas visibles calculadas
-    const visibleCols = suministrosColumnOrder.filter(cId => !suministrosHiddenCols.has(cId));
+    const visibleCols = suministrosColumnOrder.filter(cId => !suministrosHiddenCols.has(cId) && (cId !== "destino" || canRoleSeeDestino(role)));
     if (visibleCols.length === 0) {
       visibleCols.push("suministro", "tipo");
     }
@@ -9699,6 +9796,12 @@
     bindCreateAttachments();
     const createSumsWrap = document.getElementById("suministrosContainer");
     if (createSumsWrap) {
+      createSumsWrap.addEventListener("change", e => {
+        const tipoSel = e.target.closest && e.target.closest("[data-sum-tipo]");
+        if (!tipoSel) return;
+        const subSel = tipoSel.closest(".suministro-item")?.querySelector("[data-sum-subtipo]");
+        if (subSel) subSel.innerHTML = renderSubtipoOptions(tipoSel.value);
+      });
       createSumsWrap.addEventListener("input", syncCreateExpSummary);
       createSumsWrap.addEventListener("change", syncCreateExpSummary);
       syncCreateExpSummary();
@@ -9761,13 +9864,15 @@
         const items = document.querySelectorAll("#suministrosContainer .suministro-item");
         const suministrosList = [];
         items.forEach(it => {
-          const mat = it.querySelector("select")?.value || "Otros";
+          const mat = it.querySelector("[data-sum-tipo]")?.value || "Otros";
+          const subtipo = it.querySelector("[data-sum-subtipo]")?.value || "";
           const units = it.querySelector('[name^="suministro_unidades"]')?.value.trim() || "Cantidad según pliego";
           const espec = it.querySelector('[name^="suministro_especificaciones"]')?.value.trim() || "";
           const pres = it.querySelector('[name^="suministro_presupuesto"]')?.value.trim() || "";
           const fechaSum = it.querySelector('[name^="suministro_fecha"]')?.value || "";
           suministrosList.push({
             material: mat,
+            subtipo,
             unidades: units,
             especificaciones: espec,
             presupuesto: pres,
@@ -9828,6 +9933,7 @@
           proveedor: isRoleAdmin ? "Pendiente de matching y cotización" : "Pendiente de asignación por SOFEIN",
           presupuestoTotal: presupuesto,
           notas: notasExpediente,
+          notasVisibleTo: ["admin", ...(!isRoleAdmin || form.get("notasVisCliente") ? ["cliente"] : []), ...(isRoleAdmin && form.get("notasVisProveedor") ? ["proveedor"] : [])],
           faseActual: isRoleAdmin ? 1 : 0, // Admin valida directo a Fase 1 (Apuntes 06); Cliente requiere validación previa
           plazoPactado: isRoleAdmin ? "45 días" : "Pendiente de cotización",
           plazoRealEstimado: isRoleAdmin ? "45 días" : "Pendiente de validación",
@@ -9855,7 +9961,8 @@
             id: sumId,
             num: numStr,
             tipo: s.material,
-            descripcion: s.especificaciones,
+            subtipo: s.subtipo || "",
+            descripcion: s.subtipo ? `${s.subtipo}${s.especificaciones ? ` · ${s.especificaciones}` : ""}` : s.especificaciones,
             unidades: s.unidades,
             unidadesNum: parseInt(s.unidades.replace(/\D/g, ""), 10) || 1,
             especificaciones: s.especificaciones,
