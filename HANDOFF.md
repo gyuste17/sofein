@@ -2,6 +2,32 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-11-30 · Claude · rama `claude/quick-wins-video` → `procurement` · Quick wins del vídeo de Flor (v64–v66)
+
+Plan completo: `docs/PLAN_CAMBIOS_VIDEO_FLOR.md` (y `.pdf`). Modelo de datos: `docs/BACKEND_SPEC.md` 4.12.
+
+**Hecho** (todo en el front, con datos de ejemplo)
+- Lote 1 (v64): «Completados» → «Finalizados» y fase 4 «Finalización»; cerrar = interrumpir con motivo obligatorio (`MOTIVOS_CIERRE`), sin mover fases ni emitir certificado final, motivo visible en la tarjeta y en la ficha; expediente de ejemplo D8J5 cerrado en Gestión del pedido; aviso y franja para SOFEIN cuando el cliente acepta; «Confirmar expediente» al final de la ficha del cliente; «Fecha solicitada por el cliente»; «Elegido por el cliente» más visible; Productos y Cumplimientos enlazan al directorio filtrado; Clientes y Proveedores en dos entradas del menú; Avisos sube en el menú.
+- Lote 2 (v65): destinatario final solo para SOFEIN (`canRoleSeeDestino`); acciones pendientes con motivo y enlace (`getExpPendingActions`); grupo y subgrupo del suministro; resumen de creación nuevo; etiqueta «Lo verán» en las cajas de texto y notas del expediente con visibilidad elegible.
+- Lote 3 (v66): validar o devolver cada oferta por separado; aviso de devolución al proveedor y de que la oferta se actualizó; aviso de peticiones de cotización al proveedor; el proveedor solo ve Gestión del pedido y Finalización.
+- Verificado en el navegador (servidor local): flujos de cierre, creación → confirmación del cliente → aviso a SOFEIN, notas internas, subgrupo, oferta devuelta → reenviada → validada → comparativa; 0 errores de consola, sin `undefined`/`NaN`, sin desbordamiento a 375 px.
+
+**Pendiente**
+- Desplegar en `sofein-procurement`: el modo automático bloqueó `vercel --prod`; espera el OK de Guillermo.
+- Q19/Q20 (indicaciones de SOFEIN y botones de la preselección) no se tocan: los rehace E1. Solo se ha añadido la etiqueta «Lo verán».
+- E1–E6 del plan (fase previa al expediente, Recepción, etc.): esperar a la sesión presencial con Flor.
+
+**Decisiones**
+- Un expediente cerrado no tiene certificado final; el certificado se habilita al **finalizar**.
+- Las ofertas antiguas sin campo `validacion` se tratan como validadas (compatibilidad con los datos de ejemplo).
+
+## 2026-11-24 · Claude · rama `procurement` (sin commit) · Plan de cambios del vídeo de Flor (solo documentación)
+
+Sin cambios de código ni de datos: Guillermo pidió solo el plan.
+- Nuevo `docs/PLAN_CAMBIOS_VIDEO_FLOR.md`: 20 quick wins, 9 cambios a largo plazo, 6 cambios de estructura/BBDD, dudas de Flor con respuesta propuesta y 18 preguntas para la sesión presencial.
+- Clave: la selección de proveedores, las cotizaciones, el contrato y el pedido pasan a una **fase previa al expediente** (E1); nueva fase de **Recepción** (E2); **Finalizado ≠ Cerrado** con motivo (E3). No empezar E1 hasta verlo con Flor.
+- El chatbot de la web es una maqueta con respuesta fija (respuesta a su duda D1).
+
 ## 2026-11-19 · Antigravity · rama `procurement` · Regla compacta de enrutamiento de modelos (solo documentación)
 
 Sin cambios de código.

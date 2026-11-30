@@ -301,6 +301,22 @@ El cliente la ve durante **15 días** desde `inicio_at`; pasado ese plazo sin re
 
 > **Historial oculto en la plataforma (29/10).** La pestaña «Historial» está oculta (`SHOW_HISTORY_TAB = false` en `app.js`), pero el registro sigue activo. Se apuntarán **todos** los eventos y **quién** los hace para diseñar el **backoffice** de SOFEIN; no se mostrará nada de esto en la plataforma hasta entonces. Al diseñar el backoffice: `actividad` + `auth.users`, con filtros por expediente, suministro, fase, tipo, persona y fecha. Hay que evitar entregar de más: primero registrar bien y después decidir qué se muestra.
 
+
+### 4.12 Cambios del vídeo de Flor (v64–v66, 30 nov 2026)
+
+Quick wins hechos en el front (plan completo: `docs/PLAN_CAMBIOS_VIDEO_FLOR.md`). Al pasar a Supabase:
+
+- **Finalizado ≠ Cerrado.** `estado_expediente` debe tener `finalizado` y `cerrado` (hoy solo `cerrado`). Cerrar es interrumpir: las fases se quedan donde estaban y **no** se emite certificado final.
+  - Campos nuevos en `expedientes` (y en `suministros`): `motivo_cierre` (enum o catálogo: `sin_acuerdo_proveedor`, `sin_acuerdo_sofein`, `discrepancia`, `proyecto_anulado`, `otro`), `motivo_cierre_detalle text`, `cerrado_por`, `cerrado_at`. Front: `exp.motivoCierre`, `exp.motivoCierreDetalle`, `MOTIVOS_CIERRE`.
+  - Al cerrar: aviso al cliente y al proveedor con el motivo.
+  - La fase 4 pasa a llamarse «Finalización» (el id interno `cierre` del enum `fase` se puede renombrar a `finalizacion` al crear la BBDD).
+- **Aviso a SOFEIN cuando el cliente confirma** el expediente (`confirmacion_cliente = confirmado`): fila en `avisos` para el equipo SOFEIN. La franja «El cliente ha aceptado el expediente» se oculta al pulsar «Entendido» (`aviso_destinatarios.completado_at`).
+- **Destinatario final, solo para SOFEIN** (y el perfil destinatario). RLS/vistas: cliente y proveedor no reciben `destinatario_id` ni `destino_texto`. El cliente ya no lo rellena al solicitar un expediente.
+- **Subgrupo del suministro:** `suministros.subtipo text` (del catálogo `productos.subtipo` para el tipo elegido). Si hace falta un tercer nivel de referencias, ver E5 del plan.
+- **Visibilidad de las notas del expediente:** `expedientes.notas_visible_cliente bool`, `notas_visible_proveedor bool` (por defecto false = anotación interna). Front: `exp.notasVisibleTo`.
+- **Validación de ofertas una a una:** en `cotizaciones`, `validacion` (`pendiente` · `validada` · `devuelta`), `motivo_devolucion text`, `validada_at`, `validada_por`, y `devolucion_atendida text` cuando el proveedor reenvía. Solo las `validada` se muestran al cliente en la comparativa (RLS). Devolver genera aviso al proveedor.
+- **Acciones pendientes con motivo:** hoy se calculan en el front (`getExpPendingActions`). En backend conviene una vista o RPC `acciones_pendientes(expediente_id, rol)` que devuelva `{label, ruta}` con las mismas reglas.
+
 ---
 
 ## 5. Estados y transiciones
