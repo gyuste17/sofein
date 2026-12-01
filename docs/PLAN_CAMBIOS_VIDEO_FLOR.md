@@ -230,7 +230,7 @@ Propuesta de formato: Flor quiere configurar un expediente con Guillermo en su p
 9. Encuesta: pendiente de explicarle de dónde sale (ver abajo).
 10. Negocio: en espera.
 
-**Quick wins pedidos en la reunión** (hechos en v68)
+**Quick wins pedidos en la reunión** (preparados en la rama `claude/barra-fases-v68`; se publicaron como v68 y se volvió a v66 a petición de Guillermo, en espera)
 - Pendientes dentro de la caja blanca del expediente, con enlaces que bajan a su sitio.
 - Barra horizontal de fases con degradado en la ficha del expediente.
 
