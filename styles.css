@@ -10174,32 +10174,3 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .selector-quote-return summary::-webkit-details-marker { display: none; }
 .selector-quote-return-form { display: flex; gap: 8px; margin-top: 8px; min-width: min(420px, 80vw); }
 .selector-quote-return-form input { flex: 1; height: 36px; }
-
-/* ===== Reunión 1 dic (v67) ===== */
-/* Pendientes en la tarjeta: sin caja naranja, una línea limpia */
-.exp-v2-card .exp-v2-pending { background: transparent; border: 0; padding: 0 0 2px; margin: -2px 0 8px; }
-.exp-v2-card .exp-v2-pending b { color: var(--entity-text); }
-/* Pendientes dentro de la caja blanca del expediente */
-.dossier-pending-inline { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--entity-line); display: grid; gap: 6px; }
-.dossier-pending-inline .exp-v2-label { display: inline-flex; align-items: center; gap: 7px; }
-.dossier-pending-dot { width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; display: inline-block; }
-.dossier-pending-inline ul { margin: 0; padding: 0 0 0 18px; display: grid; gap: 3px; }
-.dossier-pending-inline li { font-size: 0.8rem; color: var(--entity-text); }
-.dossier-pending-inline a { color: var(--entity-text); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
-.dossier-pending-inline a:hover { color: var(--entity-accent); text-decoration: underline; }
-/* Barra horizontal de fases con degradado */
-.exp-phase-bar { margin: 12px 0 16px; display: grid; gap: 8px; }
-.exp-phase-bar-track { height: 8px; border-radius: 999px; background: var(--entity-panel-2, rgba(100,116,139,.15)); overflow: hidden; border: 1px solid var(--entity-line); }
-.exp-phase-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0f766e 0%, #22a35a 45%, #7cdd65 100%); transition: width .4s ease; }
-.exp-phase-bar.is-closed .exp-phase-bar-fill { background: linear-gradient(90deg, #64748b, #94a3b8); }
-.exp-phase-bar-steps { display: grid; gap: 6px; }
-.exp-phase-bar-step { font-size: 0.72rem; color: var(--entity-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.exp-phase-bar-step b { display: inline-grid; place-items: center; width: 17px; height: 17px; margin-right: 3px; border-radius: 50%; font-size: 0.64rem; background: var(--entity-panel-2, rgba(100,116,139,.15)); color: var(--entity-muted); }
-.exp-phase-bar-step.is-done { color: var(--entity-text); }
-.exp-phase-bar-step.is-done b { background: #22a35a; color: #fff; }
-.exp-phase-bar-step.is-current { color: var(--entity-text); font-weight: 700; }
-.exp-phase-bar-step.is-current b { background: #7cdd65; color: #05230f; box-shadow: 0 0 0 3px rgba(124,221,101,.25); }
-.exp-phase-bar-step.is-closed { color: var(--entity-text); font-weight: 700; }
-.exp-phase-bar-step.is-closed b { background: #64748b; color: #fff; }
-@media (prefers-reduced-motion: reduce) { .exp-phase-bar-fill { transition: none; } }
-@media (max-width: 560px) { .exp-phase-bar-step { font-size: 0.66rem; } .exp-phase-bar-step b { display: none; } }

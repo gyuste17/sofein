@@ -2024,7 +2024,6 @@
   /* ---------- Helpers de Vista de Expedientes ---------- */
   let activeDossierSuministroId = null;
   let pendingDossierSumFocus = false;
-  let pendingScrollAnchor = null; // id al que bajar tras el próximo render (enlaces de acciones pendientes)
   let lastAppliedSumIdHash = null;
   let lastAppliedTabHash = null;
   let lastAppliedPhaseHash = null;
@@ -2198,28 +2197,6 @@
     });
     if (!out.length && exp.faseActual === 1 && !sums.length) out.push({ label: "Completar la fase de Proveedores", go: base });
     return out;
-  }
-
-  // Barra horizontal de fases del expediente (reunión 1 dic): de un vistazo, en qué fase está
-  function renderExpPhaseBar(exp, v, role) {
-    const first = role === "proveedor" ? 2 : 0;
-    const phases = PHASES.map((p, idx) => ({ p, idx })).filter(x => x.idx >= first);
-    const cur = Math.min(exp.faseActual ?? 0, PHASES.length - 1);
-    const done = v.isCompleted;
-    const closed = !!exp.cerrado;
-    const total = phases.length;
-    const reached = done ? total : phases.filter(x => x.idx < cur).length + 0.5;
-    const pct = Math.max(0, Math.min(100, (reached / total) * 100));
-    return `
-      <div class="exp-phase-bar ${closed ? "is-closed" : done ? "is-done" : ""}" aria-label="Fase ${cur + 1} de ${PHASES.length}: ${PHASES[cur].name}">
-        <div class="exp-phase-bar-track"><div class="exp-phase-bar-fill" style="width:${pct}%"></div></div>
-        <div class="exp-phase-bar-steps" style="grid-template-columns:repeat(${total}, minmax(0, 1fr))">
-          ${phases.map(({ p, idx }) => {
-            const st = done || idx < cur ? "is-done" : idx === cur ? (closed ? "is-closed" : "is-current") : "";
-            return `<span class="exp-phase-bar-step ${st}"><b>${p.num}</b> ${escHTML(p.name)}${idx === cur && closed ? " · cerrado" : ""}</span>`;
-          }).join("")}
-        </div>
-      </div>`;
   }
 
   function hasExpPendingActionForRole(exp, role = "admin") {
@@ -5779,6 +5756,18 @@
           </div>
         ` : ""}
 
+        ${(() => {
+          const acts = (!exp.cerrado && v.hasPendingAction) ? getExpPendingActions(exp, activeRole) : [];
+          if (!acts.length) return "";
+          return `
+            <div class="exp-pending-panel">
+              <div class="exp-pending-panel-head">${icon("alert", 15)} <strong>${acts.length === 1 ? "Tienes 1 acción pendiente" : `Tienes ${acts.length} acciones pendientes`}</strong></div>
+              <ul>
+                ${acts.map(a => `<li><a href="${a.go}" data-go="${a.go}">${escHTML(a.label)} ${icon("chevron", 11)}</a></li>`).join("")}
+              </ul>
+            </div>`;
+        })()}
+
         ${isRoleAdmin && exp.confirmacionAvisoPendienteAdmin ? `
           <div class="exp-confirm-banner is-accepted" data-exp-accepted-banner="${exp.id}">
             <div style="display:flex;align-items:center;gap:12px">
@@ -5839,8 +5828,6 @@
             </div>
           </div>
 
-          ${renderExpPhaseBar(exp, v, activeRole)}
-
           <h2 class="dossier-exp-generic-title">${v.tituloGenerico}</h2>
 
           <div class="dossier-exp-summary-grid">
@@ -5868,18 +5855,6 @@
               </div>
             </div>
           </div>
-          ${(() => {
-            // Reunión 1 dic: pendientes dentro de la caja blanca, sin caja naranja; los enlaces bajan a su sitio
-            const acts = (!exp.cerrado && v.hasPendingAction) ? getExpPendingActions(exp, activeRole) : [];
-            if (!acts.length) return "";
-            return `
-              <div class="dossier-pending-inline">
-                <span class="exp-v2-label"><i class="dossier-pending-dot"></i>${acts.length === 1 ? "1 acción pendiente" : `${acts.length} acciones pendientes`}</span>
-                <ul>
-                  ${acts.map(a => `<li><a href="${a.go}" data-pending-go="${a.go}">${escHTML(a.label)} ${icon("chevron", 11)}</a></li>`).join("")}
-                </ul>
-              </div>`;
-          })()}
           ${exp.notas && (isRoleAdmin || (exp.notasVisibleTo || ["admin", "cliente"]).includes(activeRole)) ? `
             <div class="dossier-exp-notes">
               <span class="exp-v2-label">${icon("edit", 12)} Notas del expediente ${isRoleAdmin ? renderVisibilityHint((exp.notasVisibleTo || ["admin", "cliente"]).length === 1 ? "solo SOFEIN (interna)" : ["SOFEIN", ...(exp.notasVisibleTo || ["admin", "cliente"]).filter(r => r !== "admin").map(r => r === "cliente" ? "cliente" : "proveedor")].join(", ")) : ""}</span>
@@ -9320,11 +9295,6 @@
     if (routeChanged) {
       window.scrollTo(0, 0);
     }
-    if (pendingScrollAnchor) {
-      const anchorId = pendingScrollAnchor;
-      pendingScrollAnchor = null;
-      setTimeout(() => document.getElementById(anchorId)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
-    }
     if (pendingOpenMediation) {
       const incId = pendingOpenMediation;
       pendingOpenMediation = null;
@@ -10144,15 +10114,6 @@
     });
     document.querySelectorAll("[data-sign-incident-party]").forEach(btn => {
       btn.addEventListener("click", () => openSignIncidentModal(btn.dataset.expId, btn.dataset.incidentId, btn.dataset.signIncidentParty));
-    });
-    document.querySelectorAll("[data-pending-go]").forEach(a => {
-      a.addEventListener("click", e => {
-        e.preventDefault();
-        const go = a.dataset.pendingGo;
-        const anchor = /sumId=|\/selector\//.test(go) ? (/\/selector\//.test(go) ? null : "dossierAnchorSums") : "dossierAnchorTabs";
-        pendingScrollAnchor = anchor;
-        if (location.hash === go) renderApp(); else location.hash = go;
-      });
     });
     document.querySelectorAll("[data-scroll-confirm]").forEach(a => {
       a.addEventListener("click", e => {
