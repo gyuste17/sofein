@@ -2200,25 +2200,21 @@
     return out;
   }
 
-  // Barra horizontal de fases del expediente (reunión 1 dic): de un vistazo, en qué fase está
+  // Barra horizontal de fases del expediente (reunión 1 dic): números dentro de la barra,
+  // nombre de la fase al pasar el ratón y clic que baja a esa fase.
   function renderExpPhaseBar(exp, v, role) {
     const first = role === "proveedor" ? 2 : 0;
     const phases = PHASES.map((p, idx) => ({ p, idx })).filter(x => x.idx >= first);
     const cur = Math.min(exp.faseActual ?? 0, PHASES.length - 1);
     const done = v.isCompleted;
     const closed = !!exp.cerrado;
-    const total = phases.length;
-    const reached = done ? total : phases.filter(x => x.idx < cur).length + 0.5;
-    const pct = Math.max(0, Math.min(100, (reached / total) * 100));
     return `
-      <div class="exp-phase-bar ${closed ? "is-closed" : done ? "is-done" : ""}" aria-label="Fase ${cur + 1} de ${PHASES.length}: ${PHASES[cur].name}">
-        <div class="exp-phase-bar-track"><div class="exp-phase-bar-fill" style="width:${pct}%"></div></div>
-        <div class="exp-phase-bar-steps" style="grid-template-columns:repeat(${total}, minmax(0, 1fr))">
-          ${phases.map(({ p, idx }) => {
-            const st = done || idx < cur ? "is-done" : idx === cur ? (closed ? "is-closed" : "is-current") : "";
-            return `<span class="exp-phase-bar-step ${st}"><b>${p.num}</b> ${escHTML(p.name)}${idx === cur && closed ? " · cerrado" : ""}</span>`;
-          }).join("")}
-        </div>
+      <div class="exp-phase-bar ${closed ? "is-closed" : done ? "is-done" : ""}" role="group" aria-label="Fase ${cur + 1} de ${PHASES.length}: ${PHASES[cur].name}">
+        ${phases.map(({ p, idx }) => {
+          const st = done || idx < cur ? "is-done" : idx === cur ? (closed ? "is-closed" : "is-current") : "";
+          const label = `${p.num}. ${p.name}${idx === cur && closed ? " · cerrado aquí" : st === "is-current" ? " · en curso" : st === "is-done" ? " · completada" : ""}`;
+          return `<button type="button" class="exp-phase-seg ${st}" data-phase-bar="${idx}" aria-label="${escHTML(label)}"><span>${p.num}</span><em class="exp-phase-tip">${escHTML(label)}</em></button>`;
+        }).join("")}
       </div>`;
   }
 
@@ -10144,6 +10140,13 @@
     });
     document.querySelectorAll("[data-sign-incident-party]").forEach(btn => {
       btn.addEventListener("click", () => openSignIncidentModal(btn.dataset.expId, btn.dataset.incidentId, btn.dataset.signIncidentParty));
+    });
+    document.querySelectorAll("[data-phase-bar]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        activeDossierPhase = Number(btn.dataset.phaseBar);
+        pendingScrollAnchor = "dossierAnchorPhases";
+        renderApp();
+      });
     });
     document.querySelectorAll("[data-pending-go]").forEach(a => {
       a.addEventListener("click", e => {

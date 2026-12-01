@@ -10187,19 +10187,24 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .dossier-pending-inline li { font-size: 0.8rem; color: var(--entity-text); }
 .dossier-pending-inline a { color: var(--entity-text); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
 .dossier-pending-inline a:hover { color: var(--entity-accent); text-decoration: underline; }
-/* Barra horizontal de fases con degradado */
-.exp-phase-bar { margin: 12px 0 16px; display: grid; gap: 8px; }
-.exp-phase-bar-track { height: 8px; border-radius: 999px; background: var(--entity-panel-2, rgba(100,116,139,.15)); overflow: hidden; border: 1px solid var(--entity-line); }
-.exp-phase-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0f766e 0%, #22a35a 45%, #7cdd65 100%); transition: width .4s ease; }
-.exp-phase-bar.is-closed .exp-phase-bar-fill { background: linear-gradient(90deg, #64748b, #94a3b8); }
-.exp-phase-bar-steps { display: grid; gap: 6px; }
-.exp-phase-bar-step { font-size: 0.72rem; color: var(--entity-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.exp-phase-bar-step b { display: inline-grid; place-items: center; width: 17px; height: 17px; margin-right: 3px; border-radius: 50%; font-size: 0.64rem; background: var(--entity-panel-2, rgba(100,116,139,.15)); color: var(--entity-muted); }
-.exp-phase-bar-step.is-done { color: var(--entity-text); }
-.exp-phase-bar-step.is-done b { background: #22a35a; color: #fff; }
-.exp-phase-bar-step.is-current { color: var(--entity-text); font-weight: 700; }
-.exp-phase-bar-step.is-current b { background: #7cdd65; color: #05230f; box-shadow: 0 0 0 3px rgba(124,221,101,.25); }
-.exp-phase-bar-step.is-closed { color: var(--entity-text); font-weight: 700; }
-.exp-phase-bar-step.is-closed b { background: #64748b; color: #fff; }
-@media (prefers-reduced-motion: reduce) { .exp-phase-bar-fill { transition: none; } }
-@media (max-width: 560px) { .exp-phase-bar-step { font-size: 0.66rem; } .exp-phase-bar-step b { display: none; } }
+/* Barra horizontal de fases (v69): segmentos con el número dentro, nombre al pasar el ratón */
+.exp-phase-bar { display: flex; gap: 3px; margin: 12px 0 16px; }
+.exp-phase-seg { position: relative; flex: 1 1 0; height: 22px; border: 0; padding: 0; cursor: pointer; display: grid; place-items: center;
+  background: var(--entity-panel-2, rgba(100,116,139,.15)); color: var(--entity-muted); font: inherit; font-size: 0.7rem; font-weight: 700; }
+.exp-phase-seg:first-child { border-radius: 999px 0 0 999px; }
+.exp-phase-seg:last-child { border-radius: 0 999px 999px 0; }
+.exp-phase-seg.is-done { background: linear-gradient(90deg, #0f766e, #22a35a); color: #fff; }
+.exp-phase-seg.is-done + .exp-phase-seg.is-done { background: linear-gradient(90deg, #22a35a, #3fbf63); }
+.exp-phase-seg.is-current { background: linear-gradient(90deg, #3fbf63, #7cdd65); color: #05230f; }
+.exp-phase-seg.is-closed { background: linear-gradient(90deg, #64748b, #94a3b8); color: #fff; }
+.exp-phase-bar.is-closed .exp-phase-seg.is-done { background: linear-gradient(90deg, #64748b, #7b8798); }
+.exp-phase-seg:hover, .exp-phase-seg:focus-visible { filter: brightness(1.08); outline: none; box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }
+.exp-phase-tip { position: absolute; bottom: calc(100% + 7px); left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+  padding: 4px 9px; border-radius: 6px; background: var(--entity-text); color: var(--entity-bg); font-style: normal; font-size: 0.7rem; font-weight: 600;
+  opacity: 0; transition: opacity .12s; z-index: 5; }
+.exp-phase-seg:hover .exp-phase-tip, .exp-phase-seg:focus-visible .exp-phase-tip { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .exp-phase-tip { transition: none; } }
+
+/* Acciones pendientes en varias columnas (v69) */
+.dossier-pending-inline ul { columns: 2 280px; column-gap: 28px; display: block; }
+.dossier-pending-inline li { break-inside: avoid; margin-bottom: 3px; }
