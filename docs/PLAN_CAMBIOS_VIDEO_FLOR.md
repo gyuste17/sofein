@@ -242,6 +242,13 @@ Propuesta de formato: Flor quiere configurar un expediente con Guillermo en su p
 - Propuesta de código interno (p. ej. `C07.2.031`: cliente, estado, correlativo).
 - Línea A (cliente sin ver al proveedor): fase 2.
 
+**Decisiones de diseño Estudio → Expediente (Guillermo, 1 dic)**
+- A y B son solo para entendimiento interno: misma plataforma, páginas y pantallas.
+- El Estudio lo inician los dos: SOFEIN desde su panel y el cliente con el botón de siempre, «Solicitar expediente», que por dentro abre un Estudio.
+- Los materiales no adjudicados siguen en el Estudio y pueden abrir otro expediente más tarde.
+- El cliente no tiene «Mis estudios»: ve el Estudio como una tarjeta más en «Mis expedientes» con estado «En estudio». «Estudio» y sus estados internos solo los ve SOFEIN.
+- Expediente sin Estudio solo en la línea A (casilla «Ya adjunto cotización»).
+
 ---
 
 ## 8. Comentarios finales de la reunión (1 dic 2026) y propuesta
