@@ -241,3 +241,23 @@ Propuesta de formato: Flor quiere configurar un expediente con Guillermo en su p
 - Certificado SOFEIN por suministro y cliente como destinatario.
 - Propuesta de código interno (p. ej. `C07.2.031`: cliente, estado, correlativo).
 - Línea A (cliente sin ver al proveedor): fase 2.
+
+---
+
+## 8. Comentarios finales de la reunión (1 dic 2026) y propuesta
+
+Estado: v68 recuperada y publicada. **Nada de esto está hecho todavía**; es la propuesta para validar.
+
+| # | Comentario | Propuesta | Esfuerzo | BBDD |
+| :- | :--- | :--- | :- | :- |
+| F1 | **Acta de recepción dentro de Finalización** (sustituye a la fase nueva de Recepción, E2). La emite SOFEIN, la genera la app y la valida el cliente. | Al entrar en Finalización, dos tarjetas lado a lado: **Acta** primero y **Certificado** después (bloqueado hasta que el acta esté validada). SOFEIN: «Generar Acta de Recepción» (la app la rellena con suministro, unidades, entrega acordada y real, incidencias cerradas; SOFEIN añade observaciones). Cliente: «Acta de entrega pendiente» → «Validar» o «Indicar observaciones». Al validar, aviso al proveedor de que ya puede facturar. Proveedor: en Finalización solo ve el acta, sin certificado. | M | Tabla `actas_recepcion` (suministro, generada_por/at, validada_por/at, observaciones, documento). |
+| F2 | **Varios usuarios por cliente y proveedor**, con registro de actividad visible para SOFEIN y configuración de avisos por usuario: «Ninguno», «Todos», «Solo facturación». | Pestaña «Usuarios» en la ficha de cliente/proveedor: nombre, email, rol, avisos. En la maqueta, usuarios de ejemplo y un registro de actividad simulado; lo real necesita Supabase Auth. Hay que definir qué avisos son «de facturación» (propuesta: acta validada/puede facturar, pedido emitido, cambios de importe por adenda). Une el punto 5 del plan anterior (contactos y admin de la cuenta). | M (maqueta) / L (real) | `usuarios_perfil` con `preferencia_avisos`; categoría `facturacion` en `avisos`; `actividad` por usuario. |
+| F3 | **Quién ve cada nota, en toda la plataforma.** Flor escribió una nota en un expediente y la vio el proveedor. Al hacer visible algo a cliente o proveedor, que les llegue un aviso. | Revisar todas las cajas de texto fuera de la creación. La causa más probable: las **notas de cada documento** (columna «Notas» de Documentación), que ve cualquiera que vea el documento. Propuesta: etiqueta «Lo verán: …» en cada caja (notas de documento, registro de incidencias, avisos manuales, selector) y aviso automático al perfil al que se le da visibilidad. | M | `visible_*` también en notas de documento. |
+| F4 | Subgrupo después del tipo: orden tipo, subgrupo y luego unidades. | Reordenar la fila del lote. | S | — |
+| F5 | La «i» de «Fecha solicitada por el cliente» no funciona y debería ir a la derecha. | Tooltip propio (funciona al pasar el ratón y al tocar en móvil) a la derecha de la etiqueta. Usar el mismo en el resto de ⓘ. | S | — |
+| F6 | Paso intermedio al crear el expediente. | «Revisar y enviar»: resumen de solo lectura con «Editar» y «Crear y enviar al cliente» (L2 del plan). | M | Estado `borrador` si se quiere guardar sin enviar. |
+| F7 | «Devolver al proveedor»: el comentario a la derecha (no debajo) y que la devolución quede en Avisos. | Campo de comentario en línea a la derecha del botón. Hoy la devolución ya avisa al proveedor; añadir también el aviso en la bandeja de SOFEIN para que quede registrada. | S | — |
+
+**Orden propuesto:** F4 + F5 + F7 (rápidos, medio día) → F3 (revisión de visibilidad) → F1 (acta) → F6 → F2.
+
+**Para confirmar con Flor:** qué avisos cuentan como «facturación»; qué datos lleva el acta (¿modelo propio?); si el cliente puede rechazar el acta o solo añadir observaciones.
