@@ -13,7 +13,7 @@ Plan completo: `docs/PLAN_CAMBIOS_VIDEO_FLOR.md` (y `.pdf`). Modelo de datos: `d
 - Verificado en el navegador (servidor local): flujos de cierre, creación → confirmación del cliente → aviso a SOFEIN, notas internas, subgrupo, oferta devuelta → reenviada → validada → comparativa; 0 errores de consola, sin `undefined`/`NaN`, sin desbordamiento a 375 px.
 
 **Pendiente**
-- Desplegar en `sofein-procurement`: el modo automático bloqueó `vercel --prod`; espera el OK de Guillermo.
+- (Hecho el 1 dic) Desplegado en `sofein-procurement` (v66) con el OK de Guillermo.
 - Q19/Q20 (indicaciones de SOFEIN y botones de la preselección) no se tocan: los rehace E1. Solo se ha añadido la etiqueta «Lo verán».
 - E1–E6 del plan (fase previa al expediente, Recepción, etc.): esperar a la sesión presencial con Flor.
 
