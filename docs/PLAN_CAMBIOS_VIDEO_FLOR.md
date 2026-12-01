@@ -199,3 +199,45 @@ Propuesta de formato: Flor quiere configurar un expediente con Guillermo en su p
 2. **Sesión presencial:** cerrar E1, E2 y E3 con el esquema del apartado 3 y las preguntas del apartado 5.
 3. **Después de la sesión:** rediseño del ciclo de vida (E1 + E2 + E3) primero en el front con datos de ejemplo y luego actualizar `BACKEND_SPEC.md` antes de crear las tablas en Supabase.
 4. Seguir con L1–L8 según la prioridad que marque Flor.
+
+---
+
+## 7. Decisiones de la reunión con Flor (1 dic 2026)
+
+**Dos procesos.** La plataforma tiene que servir para los dos:
+- **Línea A (clásica, la actual):** la selección y la oferta se hacen por fuera. SOFEIN abre el expediente a mano y pasa directamente a la fase de Gestión del pedido. **El cliente nunca ve el nombre del proveedor:** para el cliente, el proveedor es SOFEIN (también en el certificado). Queda para una **fase 2** del proyecto, con calma.
+- **Línea B (moderna, la que proponemos):** todo trazable en la plataforma. Fase previa **«Estudio»**: SOFEIN envía una selección de proveedores, el cliente elige, ofertas, comparativa, contrato y pedido. El reto es que el Estudio sea fácil y aporte valor al cliente.
+- Si un Estudio tiene varios materiales, el expediente se puede abrir **solo con algunos**: al abrir el expediente hay que elegir qué suministros entran.
+
+**Challenges**
+1. Estudio en la plataforma: sí, con la línea A disponible para la fase 2.
+2. Comparativa: gancho incluido, no se cobra aparte. **Se cobra por expediente.** Si el cliente no sigue tras la cotización, se cobra la cotización. El proveedor paga una cuota mensual asequible.
+3. Consulting: en SOFEIN Digital manda la aplicación; la consultoría queda secundaria ahí y principal en sofein.es.
+4. Código: se queda el código único compartido (SFN-AAAA-XXXX), para animar a todos a entrar en la plataforma. Flor puede tener un código interno equivalente tipo «1.3.4» (cliente · estado · nº correlativo). Sin formato todavía: lo proponemos nosotros.
+5. Casillas de verificación: se acepta la propuesta (botón al final; casillas solo si hiciera falta).
+6. Cambios al proveedor: siempre con comentario a través de SOFEIN, nunca chat directo (hecho).
+7. Destinatario: el cliente es siempre el destinatario, también en el certificado.
+
+**Respuestas**
+1. La fase previa se llama **Estudio**.
+2. SOFEIN envía **una selección** (no todos los proveedores).
+3. Contrato: línea A, cliente–SOFEIN. Línea B, figura el proveedor, pero el contrato es siempre cliente–SOFEIN.
+4. Acta de recepción: la **emite SOFEIN**, el cliente da el OK y SOFEIN la envía al proveedor para que facture. **La factura no pasa por la plataforma.**
+5. Cierre: hoy el cliente no puede cerrar ni pedir el cierre, y apenas puede comunicarse con SOFEIN (ver pendientes).
+6. Si el proveedor falla (no ha pasado en 18 años): se busca otro proveedor.
+7. Código interno: proponemos formato.
+8. Certificado: **uno por suministro, sin certificado global.** En la línea A, el certificado muestra a SOFEIN como proveedor.
+9. Encuesta: pendiente de explicarle de dónde sale (ver abajo).
+10. Negocio: en espera.
+
+**Quick wins pedidos en la reunión** (hechos en v68)
+- Pendientes dentro de la caja blanca del expediente, con enlaces que bajan a su sitio.
+- Barra horizontal de fases con degradado en la ficha del expediente.
+
+**Siguientes pasos propuestos**
+- Rediseño Estudio → Expediente (línea B), con elección de suministros al abrir.
+- Fase de Recepción con acta emitida por SOFEIN y OK del cliente.
+- Canal cliente → SOFEIN: «Contactar con SOFEIN» y «Solicitar cierre» desde la ficha.
+- Certificado SOFEIN por suministro y cliente como destinatario.
+- Propuesta de código interno (p. ej. `C07.2.031`: cliente, estado, correlativo).
+- Línea A (cliente sin ver al proveedor): fase 2.
