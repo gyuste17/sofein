@@ -247,7 +247,19 @@ Propuesta de formato: Flor quiere configurar un expediente con Guillermo en su p
 - El Estudio lo inician los dos: SOFEIN desde su panel y el cliente con el botón de siempre, «Solicitar expediente», que por dentro abre un Estudio.
 - Los materiales no adjudicados siguen en el Estudio y pueden abrir otro expediente más tarde.
 - El cliente no tiene «Mis estudios»: ve el Estudio como una tarjeta más en «Mis expedientes» con estado «En estudio». «Estudio» y sus estados internos solo los ve SOFEIN.
-- Expediente sin Estudio solo en la línea A (casilla «Ya adjunto cotización»).
+- Expediente sin Estudio solo en la línea A (casilla «Ya adjunto cotización»). *(Ampliado el 3 dic: también B2.)*
+
+**Reunión del 3 dic: estructura Estudio / Expedientes**
+- El contrato es el punto de inflexión y la fase final del Estudio.
+- División de la página de Expedientes en dos: **Estudio** (fases 1 y 2 de hoy + 3 Contrato) y **Expedientes** (fases 3 y 4 de hoy, quizá con «Recepción y acta» intermedia).
+- Cada suministro con contrato firmado se envía del Estudio a un expediente abierto o nuevo.
+- Cuatro procesos sobre las mismas páginas:
+  - A1 (más común): SOFEIN hace estudio y cotización en la app; cliente y proveedor no se ven.
+  - A2 (menos común): SOFEIN abre el expediente directo, cotización hecha fuera.
+  - B1 (ideal): todo en la plataforma, con transparencia.
+  - B2 (lo menos común): expediente directo desde SOFEIN, con transparencia.
+- Modelo: `origen` (estudio | directo) y `proveedor_visible` (sí | no); tablas nuevas `estudios`, `estudio_suministros`, `contratos`.
+- Pendiente: recepción como fase propia, qué ve el cliente (una lista o dos páginas), numeración de fases y si en A1 el cliente recibe una cotización única de SOFEIN.
 
 ---
 
