@@ -259,7 +259,14 @@ Propuesta de formato: Flor quiere configurar un expediente con Guillermo en su p
   - B1 (ideal): todo en la plataforma, con transparencia.
   - B2 (lo menos común): expediente directo desde SOFEIN, con transparencia.
 - Modelo: `origen` (estudio | directo) y `proveedor_visible` (sí | no); tablas nuevas `estudios`, `estudio_suministros`, `contratos`.
-- Pendiente: recepción como fase propia, qué ve el cliente (una lista o dos páginas), numeración de fases y si en A1 el cliente recibe una cotización única de SOFEIN.
+- Diferencias A/B además de la visibilidad:
+  - Cotización: en A, SOFEIN pide ofertas, aplica su margen y envía al cliente una cotización de SOFEIN para que opine (sin comparativa). En B, ofertas validadas y comparativa.
+  - Contratos: en A, dos (cliente–SOFEIN y SOFEIN–proveedor). En B, uno cliente–proveedor, en el que SOFEIN puede figurar.
+- Recepción y acta: dentro de Finalización (como el 1 dic); se podrá separar más adelante.
+- El cliente ve la misma división en dos páginas. Solo solicita estudios («Solicitar estudio»); en Expedientes ve los que están en marcha. Sustituye la idea del 1 dic de «En estudio» dentro de «Mis expedientes».
+- Numeración por página: Estudio 1 Alcance, 2 Proveedores y cotización, 3 Contrato; Expedientes 1 Gestión del pedido, 2 Finalización.
+- Modelo: `linea` (A | B) en vez de `proveedor_visible`; nueva `cotizaciones_sofein` (coste, margen, precio, opinión, versión); `contratos.partes`.
+- Pendiente: cómo da su opinión el cliente sobre la cotización en A (propuesta: acepta o pide cambios con comentario y versiones) y si SOFEIN firma el contrato de B o solo aparece mencionado.
 
 ---
 
