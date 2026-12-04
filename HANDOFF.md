@@ -2,6 +2,61 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Bloque 6b: usuarios, visibilidad, proveedor propio (v76)
+
+- F2: «Usuarios y avisos» en el perfil de cliente y proveedor (varias personas, admin de la cuenta, avisos Todos / Solo facturación / Ninguno). SOFEIN lo gestiona desde el botón «Usuarios» del directorio, con el registro de actividad (solo SOFEIN).
+- F3: indicación «Lo verán: …» en las cajas de texto que faltaban y aviso al dar visibilidad a cliente, proveedor o destinatario.
+- Selección no convencional: comentario de SOFEIN por proveedor (lo ve el cliente), indicación particular por proveedor (solo ese proveedor) y «Solicitar incluir un proveedor propio» (SOFEIN lo incluye o lo descarta con motivo).
+- Directorio: columnas «Suministros activos» y «Expedientes activos» calculadas con los suministros.
+
+**Pendiente:** duda abierta de la SPEC: ¿cerrar un solo suministro? Publicar cuando Guillermo diga «publica».
+
+## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Bloque 6a: acta, mejora de oferta, revisar y enviar (v75)
+
+- Acta de recepción (F1) en Finalización: SOFEIN la genera, el cliente la valida con casilla y observaciones, el estado del pedido pasa a «Acta validada» y el pasaporte la lista. Sin acta validada no se finaliza. Demo: SUM-02 (H6T4) en Finalización.
+- El expediente solo cuenta como completado cuando todos sus suministros están finalizados.
+- «Solicitar mejora de oferta» en la comparativa (no convencional): cliente → SOFEIN reenvía o rechaza → el proveedor actualiza su oferta.
+- F6 «Revisar y crear/enviar» con resumen por suministro; F4 orden de campos; F5 ayuda a la derecha; F7 comentario de devolución a la derecha.
+
+**Pendiente (6b):** usuarios por organización (F2), avisos de visibilidad (F3), proveedor propio del cliente, comentarios por proveedor, columnas del directorio.
+
+## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Bloque 5: expediente desde cero (v74)
+
+- «Nuevo expediente» (solo SOFEIN) en la página Expedientes → `#admin/expedientes/nuevo`. Mismo formulario que el estudio con proceso, proveedor adjudicado, precio del pedido y fecha acordada por suministro, y adjuntos del pedido. Crea `origen: "directo"` en Gestión del pedido, sin Estudio ni contratos en plataforma (`contratoExterno`), con el plan de fabricación como primer entregable, confirmación del cliente y aviso al proveedor. Etiqueta DESDE CERO para SOFEIN.
+- En convencional se puede indicar el coste del proveedor (`costeProveedor`), que es lo que ve el proveedor.
+
+## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Bloque 4: proceso convencional (v73)
+
+**Hecho**
+- Campo `exp.proceso` (CONVENCIONAL / NO CONVENCIONAL): radio en «Nuevo estudio» (SOFEIN), selector en el resumen del estudio mientras no se hayan pedido cotizaciones, etiqueta en tarjetas y ficha (solo SOFEIN).
+- Selector convencional en 3 pasos (`SELECTOR_STEPS_CONV`): SOFEIN pide cotización, valida, elige oferta y aplica margen (precio en vivo); el cliente acepta o pide cambios con comentario y SOFEIN envía otra versión (historial de versiones). Aceptada → «Validar y pasar a Contrato».
+- Contratos generalizados (`sum.contratos[]`): B un contrato cliente–proveedor; convencional comercial (cliente–SOFEIN, precio de venta) y luego fabricación (SOFEIN–proveedor, coste). SOFEIN firma los suyos. Pendientes por contrato.
+- Visibilidad: cliente y proveedor no se ven (tarjetas, ficha, selector, cotizaciones, suministros, certificado, contratos); el proveedor ve su coste y el cliente el precio de SOFEIN. Documentos de la otra parte solo si SOFEIN los reenvía. Registros de incidencias por parte (una firma los cierra). Registro de la selección solo para SOFEIN.
+- Datos de ejemplo: W4P7 convencional; estudio nuevo SFN-2026-R7C2 (Infraestructuras del Norte, SUM-13 Clips) con la oferta v1 enviada al cliente.
+- Probado con Playwright: recorrido completo convencional (cambios → v2 → aceptar → contratos → expediente), regresión del contrato B, 4 perfiles sin errores, sin desbordamiento a 375 px.
+
+**Pendiente**
+- Bloques 5 y 6. «Solicitar mejora de oferta» en el no convencional (bloque 6).
+
+## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Estudios y Expedientes, bloques 1–3 (v70–v72)
+
+Especificación: `docs/SPEC_ESTUDIO_EXPEDIENTE.md`. Modelo: `docs/BACKEND_SPEC.md` 4.13. **Sin publicar en producción** (esperar el «publica» de Guillermo); revisión en un despliegue *preview* de Vercel de la rama.
+
+**Hecho**
+- Bloque 1 (v70): `PHASES` con 5 fases (Estudios 1 Alcance, 2 Proveedores, 3 Contrato; Expedientes 1 Gestión del pedido, 2 Finalización). Menú «Estudios»/«Expedientes» para SOFEIN y cliente; el proveedor solo Expedientes. Mismo registro y código para las dos páginas; la página de cada suministro sale de su fase (`sumPageOf`, `getExpPageView`, `renderDossierRoute`). El Estudio enseña también los suministros ya contratados («En expediente»). «Nuevo estudio» / «Solicitar estudio». Enlaces a la página equivocada se corrigen solos.
+- Bloque 2 (v71): contrato por suministro (`ensureSuministroContrato`, `renderContratoHTML`): características, acuerdo de pedido, adjuntos, cumplimientos y firmas de cliente y proveedor (SOFEIN gestor, no firma). El proveedor firma desde Cotizaciones (modal). Sin firmas no se pasa a expediente. «Enviar a expediente»: el primero abre, los siguientes al mismo por defecto o a uno nuevo. Demo: SUM-03 con el contrato pendiente.
+- Bloque 3 (v72): sufijo `-2` por expediente (`expedienteNum`, una tarjeta por expediente), código interno por suministro solo SOFEIN, confirmación del cliente arriba con casilla obligatoria y marca para SOFEIN (por página: `exp.confirmaciones`), barra del estado del pedido en Expedientes (`ORDER_STATES`, SOFEIN la cambia con un clic).
+- Probado con Playwright: 4 perfiles, 0 errores, sin `undefined`/`NaN`, sin desbordamiento a 375 px, flujos de contrato, sufijo y confirmación.
+
+**Pendiente**
+- Bloques 4 (convencional), 5 (expediente desde cero) y 6 (F1–F7 y punto 13).
+- «Cerrar expediente» en un expediente con sufijo cierra todo el registro; afinar si hace falta cerrar solo uno.
+- Estados 6 y 7 de la barra (acta, certificado) se enlazarán con el acta de recepción (F1).
+
+**Decisiones**
+- Estado propuesto del código interno = fase 1-5 (pendiente de confirmar con Guillermo).
+- El estudio con todos sus suministros contratados aparece en «Convertidos».
+
 ## 2026-12-04 · Claude · rama `claude/quick-wins-video` → `procurement` · Diseño Estudio / Expedientes (solo documentación) y v68–v69
 
 - **Especificación de desarrollo:** `docs/SPEC_ESTUDIO_EXPEDIENTE.md`. Es la fuente única para el rediseño: dos páginas (Estudios 1-3 con Contrato; Expedientes 1-2), procesos convencional/no convencional (A1, A2, B1, B2), contrato bloqueante, paso a expediente, cobro separado, códigos, confirmación con casilla, barra del estado del pedido, visibilidad del convencional y orden de desarrollo en 6 bloques.
