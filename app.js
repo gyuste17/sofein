@@ -3713,6 +3713,11 @@
               ${DIRECTORIO_PROVEEDORES.map(pv => `<option value="${escHTML(pv.nombre)}">${escHTML(pv.nombre)}</option>`).join("")}
             </select>
           </label>` : ""}
+          ${directo ? `
+          <label class="create-exp-label">
+            <span>Coste del proveedor <small class="create-exp-visibility">${icon("lock", 11)} Solo convencional · lo ve SOFEIN y el proveedor</small></span>
+            <input name="suministro_coste_${idx}" class="create-exp-input" placeholder="Ej: 38.000 €" />
+          </label>` : ""}
         </div>
         <label class="create-exp-label" style="margin-bottom:10px">
           <span>Especificaciones ${renderVisibilityHint("SOFEIN, el cliente y los proveedores a los que se pida oferta")}</span>
@@ -5322,7 +5327,8 @@
 
   function formatSuministrosBudgetSum(suministrosList, fallbackText = "0 €") {
     if (!suministrosList || !suministrosList.length) return fallbackText;
-    const total = suministrosList.reduce((acc, s) => acc + parseBudgetNumber(s.presupuesto || "0"), 0);
+    // Convencional: el proveedor ve su coste, no el precio de SOFEIN al cliente
+    const total = suministrosList.reduce((acc, s) => acc + parseBudgetNumber((activeRole === "proveedor" && s.costeProveedor) || s.presupuesto || "0"), 0);
     if (!total) return fallbackText;
     return fmtNumEs(total) + " €";
   }
@@ -11065,8 +11071,10 @@
           const pres = it.querySelector('[name^="suministro_presupuesto"]')?.value.trim() || "";
           const fechaSum = it.querySelector('[name^="suministro_fecha"]')?.value || "";
           const prvSum = it.querySelector("[data-sum-proveedor]")?.value || "";
+          const costeSum = it.querySelector('[name^="suministro_coste"]')?.value.trim() || "";
           suministrosList.push({
             proveedor: prvSum,
+            coste: costeSum,
             material: mat,
             subtipo,
             unidades: units,
@@ -11186,6 +11194,7 @@
             newSum.expedienteNum = 1;
             newSum.contratos = [];
             newSum.contratoExterno = true;
+            if (newExpediente.proceso === "convencional" && parseBudgetNumber(s.coste)) newSum.costeProveedor = formatEuro(parseBudgetNumber(s.coste));
             if (isMultiSum) newSum.deliverables = { 0: [], 1: [], 2: [], 3: [...generalDocs.map(d => ({ ...d, visibleTo: [...d.visibleTo] })), ...sumDocs, planDoc()], 4: [] };
             else newExpediente.deliverables[3].push(...sumDocs, planDoc());
           } else if (isMultiSum) {
