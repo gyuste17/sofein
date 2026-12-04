@@ -10208,3 +10208,29 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 /* Acciones pendientes en varias columnas (v69) */
 .dossier-pending-inline ul { columns: 2 280px; column-gap: 28px; display: block; }
 .dossier-pending-inline li { break-inside: avoid; margin-bottom: 3px; }
+
+/* ---------- Estudios / Expedientes (v70) ---------- */
+.dossier-page-kicker {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--entity-accent);
+  background: color-mix(in srgb, var(--entity-accent) 10%, transparent);
+}
+.sum-in-exp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 650;
+  white-space: nowrap;
+  color: var(--entity-muted);
+  background: rgba(100, 116, 139, 0.12);
+}

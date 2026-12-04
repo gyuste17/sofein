@@ -80,6 +80,7 @@
       avatar: "SF",
       defaultNav: "expedientes",
       nav: [
+        { id: "estudios", label: "Estudios", icon: "search", count: 5 },
         { id: "expedientes", label: "Expedientes", icon: "folder", count: 5 },
         { id: "avisos", label: "Avisos", icon: "inbox", count: 2 },
         { id: "suministros", label: "Suministros", icon: "box", count: 8 },
@@ -99,6 +100,7 @@
       avatar: "IN",
       defaultNav: "expedientes",
       nav: [
+        { id: "estudios", label: "Mis estudios", icon: "search", count: 3 },
         { id: "expedientes", label: "Mis expedientes", icon: "folder", count: 3 },
         { id: "avisos", label: "Avisos", icon: "inbox", count: 1 },
         { id: "suministros", label: "Mis suministros", icon: "box", count: 3 }
@@ -133,13 +135,21 @@
     }
   };
 
-  /* ---------- Fases Estándar del Constructor de Expedientes (4 Fases) ---------- */
+  /* ---------- Fases: dos páginas, Estudios (3 fases) y Expedientes (2 fases) ----------
+     Especificación: docs/SPEC_ESTUDIO_EXPEDIENTE.md. El índice global (0-4) se guarda en
+     faseActual y en las claves de deliverables; en pantalla cada página numera desde 1 (num). */
   const PHASES = [
-    { num: 1, id: "alcance", name: "Alcance", icon: "file", desc: "Planos de vía, memorias técnicas y condicionantes de suministro." },
-    { num: 2, id: "proveedores", name: "Proveedores", icon: "users", desc: "Preselección de homologados, cotizaciones vinculantes y elección." },
-    { num: 3, id: "pedido", name: "Gestión del pedido", icon: "truck", desc: "Formalización de pedido, fabricación, calidad y logística." },
-    { num: 4, id: "cierre", name: "Finalización", icon: "award", desc: "Recepción en destino, liquidación, encuesta y Certificado SOFEIN final." }
+    { num: 1, id: "alcance", page: "estudio", name: "Alcance", icon: "file", desc: "Planos de vía, memorias técnicas y condicionantes de suministro." },
+    { num: 2, id: "proveedores", page: "estudio", name: "Proveedores", icon: "users", desc: "Preselección de homologados, cotizaciones vinculantes y elección." },
+    { num: 3, id: "contrato", page: "estudio", name: "Contrato", icon: "shield", desc: "Contrato del suministro firmado por las partes. Sin contrato no hay expediente." },
+    { num: 1, id: "pedido", page: "expediente", name: "Gestión del pedido", icon: "truck", desc: "Pedido, fabricación, calidad y logística." },
+    { num: 2, id: "cierre", page: "expediente", name: "Finalización", icon: "award", desc: "Recepción en destino, acta, encuesta y Certificado SOFEIN final." }
   ];
+  const CONTRACT_PHASE = 2;   // última fase del Estudio
+  const EXP_FIRST_PHASE = 3;  // primera fase de Expedientes
+  const PAGE_PHASES = { estudio: [0, 1, 2], expediente: [3, 4] };
+  const phasePageOf = idx => (idx >= EXP_FIRST_PHASE ? "expediente" : "estudio");
+  const pageSection = page => (page === "estudio" ? "estudios" : "expedientes");
 
   // Generador de identificadores oficiales de expediente (Formato: SFN-YYYY-XXXX alfanumérico)
   function generateExpedienteId(year = 2026) {
@@ -754,6 +764,26 @@
   ];
 
   let SUMINISTROS = [...INITIAL_SUMINISTROS];
+
+  /* Los datos de ejemplo se escribieron con 4 fases (0 Alcance, 1 Proveedores, 2 Gestión del pedido,
+     3 Finalización). Con la fase Contrato (índice 2) se desplazan aquí una sola vez al cargar. */
+  (function migrateDemoDataToFivePhases() {
+    const shiftDeliv = d => {
+      if (!d) return d;
+      return { 0: d[0] || [], 1: d[1] || [], 2: [], 3: d[2] || [], 4: d[3] || [] };
+    };
+    const shiftIdx = n => (typeof n === "number" && n >= 2 ? n + 1 : n);
+    EXPEDIENTES.forEach(e => {
+      e.faseActual = shiftIdx(e.faseActual);
+      e.deliverables = shiftDeliv(e.deliverables);
+    });
+    SUMINISTROS.forEach(x => {
+      x.faseActual = shiftIdx(x.faseActual);
+      if (x.deliverables) x.deliverables = shiftDeliv(x.deliverables);
+      const ph = PHASES[Math.min(x.faseActual ?? 0, PHASES.length - 1)];
+      x.faseNombre = `${ph.num}. ${ph.name}`;
+    });
+  })();
 
   /* ---------- Catálogos maestros de SOFEIN (Administración) ----------
      Fuente única de Productos y Conformidades que alimenta los selectores del
@@ -2033,6 +2063,7 @@
   const SHORT_PHASE_NAMES = [
     "Alcance",
     "Proveedores",
+    "Contrato",
     "Gestión del pedido",
     "Finalización"
   ];
@@ -2116,6 +2147,66 @@
     return exp.cliente === PLAYERS.cliente.entity;
   }
 
+  /* ---------- Páginas Estudios / Expedientes (SPEC_ESTUDIO_EXPEDIENTE §2) ----------
+     Un mismo registro (mismo código SFN) tiene su parte de Estudio (suministros en fases 0-2)
+     y su parte de Expediente (suministros ya contratados, fases 3-4). Cada página enseña solo su parte. */
+  let activeDossierPage = "expediente";
+  function sumPageOf(s, exp) {
+    return phasePageOf(s.faseActual ?? (exp ? exp.faseActual : 0) ?? 0);
+  }
+  function getExpAllSumsFor(exp, role) {
+    return role ? getExpSuministrosForRole(exp, role) : SUMINISTROS.filter(s => s.expId === exp.id);
+  }
+  function expHasPage(exp, page, role = null) {
+    const all = getExpAllSumsFor(exp, role);
+    if (page === "estudio") return role !== "proveedor" && exp.origen !== "directo";
+    if (!all.length) return (exp.faseActual ?? 0) >= EXP_FIRST_PHASE;
+    return all.some(s => sumPageOf(s, exp) === "expediente");
+  }
+  // Vista de solo lectura del registro limitada a una página: fase, finalizado y cerrado de esa parte.
+  function getExpPageView(exp, page, role = null) {
+    if (!exp || exp._page) return exp;
+    const all = getExpAllSumsFor(exp, role);
+    const sums = all.filter(s => sumPageOf(s, exp) === page);
+    const isOpen = s => s.estado !== "cerrado" && s.estado !== "finalizado";
+    // Igual que antes de partir la página: la tarjeta enseña la fase más avanzada de los suministros abiertos
+    const minFase = list => Math.max(...list.map(s => s.faseActual ?? 0));
+    const view = Object.create(exp);
+    view._page = page;
+    // El Estudio enseña todos sus suministros (los ya contratados quedan consultables, marcados «En expediente»)
+    view._pageSums = page === "estudio" ? all : sums;
+    if (page === "estudio") {
+      const open = sums.filter(isOpen);
+      const converted = all.length ? all.some(s => sumPageOf(s, exp) === "expediente") : (exp.faseActual ?? 0) >= EXP_FIRST_PHASE;
+      const closedHere = (!!exp.cerrado && (exp.faseActual ?? 0) <= CONTRACT_PHASE) || (sums.length > 0 && !open.length && !converted);
+      view.cerrado = closedHere;
+      view.finalizado = !closedHere && converted && !open.length;
+      view.faseActual = view.finalizado ? CONTRACT_PHASE
+        : open.length ? minFase(open)
+        : sums.length ? minFase(sums)
+        : Math.min(exp.faseActual ?? 0, CONTRACT_PHASE);
+    } else {
+      const open = sums.filter(isOpen);
+      view.cerrado = !!exp.cerrado;
+      view.finalizado = !!exp.finalizado || (sums.length > 0 && sums.every(s => s.estado === "finalizado"));
+      view.faseActual = open.length ? minFase(open)
+        : sums.length ? Math.max(...sums.map(s => s.faseActual ?? 0))
+        : Math.max(exp.faseActual ?? 0, EXP_FIRST_PHASE);
+    }
+    return view;
+  }
+  function getPageExpedientesForRole(role, page) {
+    return getExpedientesForRole(role).filter(e => expHasPage(e, page, role)).map(e => getExpPageView(e, page, role));
+  }
+  // Página en la que se abre un registro: la pedida si tiene contenido en ella; si no, la otra.
+  function resolveDossierPage(exp, requested, sumId, role = activeRole) {
+    if (role === "proveedor" || role === "destinatario") return "expediente";
+    const sum = sumId ? SUMINISTROS.find(s => s.id === sumId && s.expId === exp.id) : null;
+    if (sum) return sumPageOf(sum, exp);
+    if (expHasPage(exp, requested, role)) return requested;
+    return requested === "estudio" ? "expediente" : "estudio";
+  }
+
   // Cliente: solo sus expedientes · Proveedor: solo expedientes con ≥1 suministro adjudicado a él
   function getExpedientesForRole(role) {
     if (role === "cliente") {
@@ -2137,8 +2228,9 @@
   // Entregables de las fases ya alcanzadas (las futuras aún no son accionables)
   function getReachedDeliverables(exp) {
     const out = [];
+    const from = exp._page === "expediente" ? EXP_FIRST_PHASE : 0;
     Object.keys(exp.deliverables || {}).forEach(k => {
-      if (Number(k) <= exp.faseActual) out.push(...(exp.deliverables[k] || []));
+      if (Number(k) >= from && Number(k) <= exp.faseActual) out.push(...(exp.deliverables[k] || []));
     });
     return out;
   }
@@ -2147,14 +2239,20 @@
   // Cada acción: { label, go } — go = ruta del front para ir directamente.
   function getExpPendingActions(exp, role = "admin") {
     const out = [];
-    const base = `#${role}/expedientes/${exp.id}`;
-    const sums = SUMINISTROS.filter(s => s.expId === exp.id);
+    // Con vista de página (Estudios / Expedientes) solo cuentan las acciones de esa parte
+    const page = exp._page || null;
+    const inStudy = page !== "expediente";
+    const inExp = page !== "estudio";
+    const base = `#${role}/${pageSection(page || "expediente")}/${exp.id}`;
+    const sums = SUMINISTROS.filter(s => s.expId === exp.id && (!page || sumPageOf(s, exp) === page));
+    const regs = inExp ? (exp.incidencias || []) : [];
+    const confirmHere = !page || (page === "expediente") === expHasPage(exp, "expediente");
     const sel = s => `#${role}/selector/${exp.id}?sum=${s.id}`;
     const docsOf = owner => getReachedDeliverables(exp).filter(d => d.owner === owner);
     const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
     if (role === "cliente") {
-      if (exp.confirmacionCliente === "pendiente") out.push({ label: "Confirmar el expediente que ha creado SOFEIN", go: base });
-      (exp.incidencias || []).filter(i => !i.adendaId && !i.firmaCliente && i.firmaSofein)
+      if (exp.confirmacionCliente === "pendiente" && confirmHere) out.push({ label: "Confirmar el expediente que ha creado SOFEIN", go: base });
+      regs.filter(i => !i.adendaId && !i.firmaCliente && i.firmaSofein)
         .forEach(i => out.push({ label: `Firmar el registro ${i.id}`, go: `${base}?tab=incidents` }));
       const docs = docsOf("Cliente").filter(d => d.state !== "complete");
       if (docs.length) out.push({ label: `Subir o corregir ${plural(docs.length, "documento", "documentos")}`, go: `${base}?tab=deliverables` });
@@ -2166,7 +2264,7 @@
       return out;
     }
     if (role === "proveedor") {
-      (exp.incidencias || []).filter(i => !i.adendaId && !i.firmaProveedor && i.firmaSofein)
+      regs.filter(i => !i.adendaId && !i.firmaProveedor && i.firmaSofein)
         .forEach(i => out.push({ label: `Firmar el registro ${i.id}`, go: `${base}?tab=incidents` }));
       const docs = docsOf("Proveedor").filter(d => d.state === "pending" || d.state === "rejected");
       if (docs.length) out.push({ label: `Subir o corregir ${plural(docs.length, "documento", "documentos")}`, go: `${base}?tab=deliverables` });
@@ -2177,8 +2275,8 @@
       return out;
     }
     // SOFEIN
-    if (exp.estado === "pending_validation") out.push({ label: "Validar la solicitud del cliente", go: base });
-    (exp.incidencias || []).filter(i => !i.adendaId).forEach(i => {
+    if (exp.estado === "pending_validation" && inStudy) out.push({ label: "Validar la solicitud del cliente", go: base });
+    regs.filter(i => !i.adendaId).forEach(i => {
       const falta = [!i.firmaCliente && "cliente", !i.firmaProveedor && "proveedor"].filter(Boolean);
       out.push({ label: `Registro ${i.id} abierto${falta.length ? ` (falta firma del ${falta.join(" y del ")})` : ""}`, go: `${base}?tab=incidents` });
     });
@@ -2190,7 +2288,7 @@
       if (!m || m.faseSelector === "preseleccion") out.push({ label: `Buscar y preseleccionar proveedores (${s.id})`, go: m ? sel(s) : base });
       else if (m.faseSelector === "peticion_cotizaciones") out.push({ label: `Revisar y validar las ofertas recibidas (${s.id})`, go: sel(s) });
       else if (m.faseSelector === "comparativa" && m.adjudicacionConfirmadaCliente) out.push({ label: `Validar la adjudicación elegida por el cliente (${s.id})`, go: sel(s) });
-      else if (m.faseSelector === "adjudicado") out.push({ label: `Completar la fase de Proveedores y pasar a Gestión del pedido (${s.id})`, go: `${base}?sumId=${s.id}` });
+      else if (m.faseSelector === "adjudicado") out.push({ label: `Completar la fase de Proveedores y pasar al Contrato (${s.id})`, go: `${base}?sumId=${s.id}` });
     });
     if (!out.length) sums.forEach(s => {
       const n = (s.accionesPendientesRol && s.accionesPendientesRol.admin) || 0;
@@ -2203,13 +2301,13 @@
   // Barra horizontal de fases del expediente (reunión 1 dic): números dentro de la barra,
   // nombre de la fase al pasar el ratón y clic que baja a esa fase.
   function renderExpPhaseBar(exp, v, role) {
-    const first = role === "proveedor" ? 2 : 0;
-    const phases = PHASES.map((p, idx) => ({ p, idx })).filter(x => x.idx >= first);
+    const pageIdx = PAGE_PHASES[exp._page || (role === "proveedor" ? "expediente" : phasePageOf(exp.faseActual ?? 0))];
+    const phases = pageIdx.map(idx => ({ p: PHASES[idx], idx }));
     const cur = Math.min(exp.faseActual ?? 0, PHASES.length - 1);
     const done = v.isCompleted;
     const closed = !!exp.cerrado;
     return `
-      <div class="exp-phase-bar ${closed ? "is-closed" : done ? "is-done" : ""}" role="group" aria-label="Fase ${cur + 1} de ${PHASES.length}: ${PHASES[cur].name}">
+      <div class="exp-phase-bar ${closed ? "is-closed" : done ? "is-done" : ""}" role="group" aria-label="Fase ${PHASES[cur].num} de ${pageIdx.length}: ${PHASES[cur].name}">
         ${phases.map(({ p, idx }) => {
           const st = done || idx < cur ? "is-done" : idx === cur ? (closed ? "is-closed" : "is-current") : "";
           const label = `${p.num}. ${p.name}${idx === cur && closed ? " · cerrado aquí" : st === "is-current" ? " · en curso" : st === "is-done" ? " · completada" : ""}`;
@@ -2227,7 +2325,7 @@
   function getExpVisualMeta(exp, role = "admin") {
     const preset = EXP_GENERIC_META[exp.id] || {};
     const isClosed = !!exp.cerrado;
-    const isCompleted = !isClosed && (!!preset.isFinalizado || !!exp.finalizado || exp.faseActual >= 3);
+    const isCompleted = !isClosed && ((exp._page !== "estudio" && !!preset.isFinalizado) || !!exp.finalizado || exp.faseActual >= PHASES.length - 1);
     const hasPendingAction = !isClosed && !isCompleted && hasExpPendingActionForRole(exp, role);
 
     let kpiGroup = "activos";
@@ -2254,16 +2352,19 @@
       estadoDotClass = "is-pending-pulse";
     }
 
-    const totalPhases = PHASES.length; // 7
-    const currentStep = Math.min(exp.faseActual + 1, totalPhases);
-    const shortPhase = SHORT_PHASE_NAMES[exp.faseActual] || PHASES[exp.faseActual]?.name || "En curso";
+    // Numeración por página: Estudios 1-3, Expedientes 1-2 (sin página, el índice global)
+    const pagePhases = exp._page ? PAGE_PHASES[exp._page] : PHASES.map((_, i) => i);
+    const totalPhases = pagePhases.length;
+    const curIdx = Math.min(Math.max(exp.faseActual ?? 0, pagePhases[0]), pagePhases[pagePhases.length - 1]);
+    const currentStep = Math.min(curIdx - pagePhases[0] + 1, totalPhases);
+    const shortPhase = SHORT_PHASE_NAMES[curIdx] || PHASES[curIdx]?.name || "En curso";
 
     const tituloGenerico = exp.tituloGenerico || preset.tituloGenerico || `Suministro ferroviario — ${exp.destinatarioFinal.split("(")[0].trim()}`;
     const numSuministros = exp.numSuministros || preset.numSuministros || 2;
     const proximaEntregaFecha = exp.proximaEntregaFecha || preset.proximaEntregaFecha || "02 nov 2026";
     const proximaEntregaDiff = exp.proximaEntregaDiff || preset.proximaEntregaDiff || "En 13 días";
     const proximaEntregaTone = exp.proximaEntregaTone || preset.proximaEntregaTone || "ontime";
-    const cardSuministros = getExpSuministrosForRole(exp, role);
+    const cardSuministros = exp._pageSums || getExpSuministrosForRole(exp, role);
     const presupuestoVal = role === "proveedor"
       ? formatSuministrosBudgetSum(cardSuministros, exp.presupuestoTotal)
       : exp.presupuestoTotal;
@@ -2293,10 +2394,12 @@
 
   function renderVisualExpCard(exp, role = "admin") {
     const v = getExpVisualMeta(exp, role);
-    const goTarget = `#${role}/expedientes/${exp.id}`;
+    const page = exp._page || "expediente";
+    const goTarget = `#${role}/${pageSection(page)}/${exp.id}`;
+    const pagePhaseIdx = exp._page ? PAGE_PHASES[exp._page] : PHASES.map((_, i) => i);
 
-    // Suministros relevantes para el perfil (proveedor: solo los adjudicados a él)
-    const cardSuministros = getExpSuministrosForRole(exp, role);
+    // Suministros relevantes para el perfil y la página (proveedor: solo los adjudicados a él)
+    const cardSuministros = exp._pageSums || getExpSuministrosForRole(exp, role);
     const sumCount = cardSuministros.length || v.numSuministros;
     const sumLabel = role === "proveedor"
       ? `${sumCount} ${sumCount === 1 ? "suministro adjudicado" : "suministros adjudicados"}`
@@ -2309,12 +2412,13 @@
           <span class="exp-sum-tooltip" role="tooltip">
             <span class="exp-sum-tooltip-head">Fases por suministro</span>
             ${cardSuministros.map(s => {
-              const step = Math.min(s.faseActual + 1, PHASES.length);
-              const phaseName = SHORT_PHASE_NAMES[s.faseActual] || PHASES[s.faseActual]?.name || "En curso";
+              const sIdx = Math.min(s.faseActual ?? 0, PHASES.length - 1);
+              const step = PHASES[sIdx].num;
+              const phaseName = (page === "estudio" && sIdx >= EXP_FIRST_PHASE ? "En expediente · " : "") + (SHORT_PHASE_NAMES[sIdx] || PHASES[sIdx]?.name || "En curso");
               return `
                 <span class="exp-sum-tooltip-row">
                   <span class="exp-sum-tooltip-name" title="${s.tipo}">${s.num ? `<b>${s.num}</b> · ` : ""}${s.tipo}</span>
-                  <span class="exp-sum-tooltip-phase phase-tone-${step}">${step}/${PHASES.length} · ${phaseName}</span>
+                  <span class="exp-sum-tooltip-phase phase-tone-${step}">${step}/${PAGE_PHASES[phasePageOf(sIdx)].length} · ${phaseName}</span>
                 </span>
               `;
             }).join("")}
@@ -2325,8 +2429,9 @@
     const sumInfoHTML = buildSumInfoTooltip();
     const phaseInfoHTML = buildSumInfoTooltip("is-phase-info");
 
-    // Mini gráfico minimalista de fases (ej. 4/7)
-    const miniBarsHTML = PHASES.map((p, idx) => {
+    // Mini gráfico de las fases de la página (Estudios 3, Expedientes 2)
+    const miniBarsHTML = pagePhaseIdx.map(idx => {
+      const p = PHASES[idx];
       const isDone = idx < exp.faseActual || v.isCompleted;
       const isCurrent = !v.isClosed && !v.isCompleted && idx === exp.faseActual;
       return `<i class="exp-v2-bar ${isDone ? "is-done" : isCurrent ? "is-current" : ""}" title="${p.name}"></i>`;
@@ -2413,7 +2518,12 @@
       </span></span>`;
   }
 
-  function renderExpedientesBandejaVisual(role, roleExpedientes) {
+  function renderExpedientesBandejaVisual(role, roleExpedientes, page = "expediente") {
+    const isStudyPage = page === "estudio";
+    // Textos de cada página (Estudios / Expedientes)
+    const L = isStudyPage
+      ? { one: "estudio", many: "estudios", Many: "Estudios", done: "Convertidos", doneLong: "convertidos a expediente", active: "en curso" }
+      : { one: "expediente", many: "expedientes", Many: "Expedientes", done: "Finalizados", doneLong: "finalizados", active: "activos" };
     // 1. Calcular contadores de los 4 KPIs sobre la lista del rol
     const enriched = roleExpedientes.map(exp => ({ exp, meta: getExpVisualMeta(exp, role) }));
     const countActivos = enriched.filter(x => x.meta.kpiGroup === "activos").length;
@@ -2461,34 +2571,36 @@
     let mainSectionNotice = "";
     if (expKpiFilter === "completados") {
       mainListToRender = completedItems;
-      mainSectionNotice = `<div class="exp-filter-banner">Mostrando expedientes <b>Finalizados (${completedItems.length})</b> · <button type="button" class="admin-quiet-button" data-reset-exp-filters style="padding:2px 8px;font-size:0.72rem">Ver todos</button></div>`;
+      mainSectionNotice = `<div class="exp-filter-banner">Mostrando ${L.many} <b>${L.done} (${completedItems.length})</b> · <button type="button" class="admin-quiet-button" data-reset-exp-filters style="padding:2px 8px;font-size:0.72rem">Ver todos</button></div>`;
     } else if (expKpiFilter === "cerrados") {
       mainListToRender = closedItems;
-      mainSectionNotice = `<div class="exp-filter-banner">Mostrando expedientes <b>Cerrados (${closedItems.length})</b> · <button type="button" class="admin-quiet-button" data-reset-exp-filters style="padding:2px 8px;font-size:0.72rem">Ver todos</button></div>`;
+      mainSectionNotice = `<div class="exp-filter-banner">Mostrando ${L.many} <b>Cerrados (${closedItems.length})</b> · <button type="button" class="admin-quiet-button" data-reset-exp-filters style="padding:2px 8px;font-size:0.72rem">Ver todos</button></div>`;
     } else if (expKpiFilter === "accion_pendiente") {
       mainSectionNotice = `<div class="exp-filter-banner is-warning">Filtrando por <b>Acción pendiente (${activeItems.length})</b> · <button type="button" class="admin-quiet-button" data-reset-exp-filters style="padding:2px 8px;font-size:0.72rem">Quitar filtro</button></div>`;
     } else if (expKpiFilter === "activos") {
-      mainSectionNotice = `<div class="exp-filter-banner">Filtrando por <b>Expedientes activos (${activeItems.length})</b> · <button type="button" class="admin-quiet-button" data-reset-exp-filters style="padding:2px 8px;font-size:0.72rem">Quitar filtro</button></div>`;
+      mainSectionNotice = `<div class="exp-filter-banner">Filtrando por <b>${L.Many} ${L.active} (${activeItems.length})</b> · <button type="button" class="admin-quiet-button" data-reset-exp-filters style="padding:2px 8px;font-size:0.72rem">Quitar filtro</button></div>`;
     }
 
     const mainCardsHTML = mainListToRender.length
       ? mainListToRender.map(x => renderVisualExpCard(x.exp, role)).join("")
-      : `<div style="grid-column:1/-1;padding:38px 24px;text-align:center;color:var(--entity-muted);background:var(--entity-panel);border-radius:10px;border:1px solid var(--entity-line)">No hay expedientes en este bloque con los filtros actuales.</div>`;
+      : `<div style="grid-column:1/-1;padding:38px 24px;text-align:center;color:var(--entity-muted);background:var(--entity-panel);border-radius:10px;border:1px solid var(--entity-line)">No hay ${L.many} en este bloque con los filtros actuales.</div>`;
 
     const completedCardsHTML = completedItems.length
       ? completedItems.map(x => renderVisualExpCard(x.exp, role)).join("")
-      : `<div style="grid-column:1/-1;padding:24px;text-align:center;color:var(--entity-muted)">Ningún expediente finalizado coincide con el filtro.</div>`;
+      : `<div style="grid-column:1/-1;padding:24px;text-align:center;color:var(--entity-muted)">Ningún ${L.one} ${isStudyPage ? "convertido" : "finalizado"} coincide con el filtro.</div>`;
 
     const closedCardsHTML = closedItems.length
       ? closedItems.map(x => renderVisualExpCard(x.exp, role)).join("")
-      : `<div style="grid-column:1/-1;padding:24px;text-align:center;color:var(--entity-muted)">Ningún expediente cerrado coincide con el filtro.</div>`;
+      : `<div style="grid-column:1/-1;padding:24px;text-align:center;color:var(--entity-muted)">Ningún ${L.one} cerrado coincide con el filtro.</div>`;
 
-    const pageTitle = role === "admin" ? "Expedientes" : "Mis expedientes";
-    const createBtnHTML = role === "admin"
-      ? `<button class="admin-primary-button" type="button" data-go="#admin/nuevo">${icon("plus", 16)} Crear Expediente</button>`
-      : role === "cliente"
-        ? `<button class="admin-primary-button" type="button" data-go="#cliente/nuevo">${icon("plus", 16)} Nuevo expediente</button>`
-        : "";
+    const pageTitle = role === "admin" ? L.Many : `Mis ${L.many}`;
+    // SOFEIN crea estudios; el cliente solo solicita estudios (nunca expedientes). Expediente desde cero: bloque 5.
+    const createBtnHTML = !isStudyPage ? ""
+      : role === "admin"
+        ? `<button class="admin-primary-button" type="button" data-go="#admin/nuevo">${icon("plus", 16)} Nuevo estudio</button>`
+        : role === "cliente"
+          ? `<button class="admin-primary-button" type="button" data-go="#cliente/nuevo">${icon("plus", 16)} Solicitar estudio</button>`
+          : "";
 
     return `
       <div class="admin-view-head exp-head-clean">
@@ -2521,7 +2633,7 @@
       })() : ""}
 
       <!-- Mini Resumen de KPIs (Funciona también como filtro clicable en los 3 usuarios) -->
-      <div class="entity-scope-strip exp-kpi-strip" role="region" aria-label="Resumen y filtro por estado de expediente">
+      <div class="entity-scope-strip exp-kpi-strip" role="region" aria-label="Resumen y filtro por estado de ${L.one}">
         <button type="button" class="entity-scope-pill exp-kpi-btn ${expKpiFilter === "activos" ? "is-active" : ""}" data-exp-kpi="activos">
           <span class="scope-dot active"></span>
           <span><b>${countActivos}</b> Activos</span>
@@ -2532,7 +2644,7 @@
         </button>
         <button type="button" class="entity-scope-pill exp-kpi-btn ${expKpiFilter === "completados" ? "is-active" : ""}" data-exp-kpi="completados">
           <span class="scope-dot info"></span>
-          <span><b>${countCompletados}</b> Finalizados</span>
+          <span><b>${countCompletados}</b> ${L.done}</span>
         </button>
         <button type="button" class="entity-scope-pill exp-kpi-btn ${expKpiFilter === "cerrados" ? "is-active" : ""}" data-exp-kpi="cerrados">
           <span class="scope-dot closed"></span>
@@ -2549,14 +2661,14 @@
       <div class="exp-toolbar-row">
         <div class="exp-search-wrapper is-compact">
           ${icon("search", 15)}
-          <input type="search" class="exp-search-input" id="expSearchInput" placeholder="Buscar expediente..." value="${expSearchQuery}">
+          <input type="search" class="exp-search-input" id="expSearchInput" placeholder="Buscar ${L.one}..." value="${expSearchQuery}">
           ${expSearchQuery ? `<button class="admin-quiet-button" type="button" id="clearExpSearchBtn" style="padding:2px 6px">${icon("x", 13)}</button>` : ""}
         </div>
 
         <div class="exp-card-filters">
           <select class="exp-filter-select ${expCardFilters.fase !== "all" ? "is-filtered" : ""}" data-exp-card-filter="fase" aria-label="Fase">
             <option value="all" ${expCardFilters.fase === "all" ? "selected" : ""}>Fase</option>
-            ${PHASES.map((p, idx) => `<option value="${idx}" ${expCardFilters.fase === String(idx) ? "selected" : ""}>${idx + 1}/${PHASES.length} · ${SHORT_PHASE_NAMES[idx]}</option>`).join("")}
+            ${PAGE_PHASES[page].map(idx => `<option value="${idx}" ${expCardFilters.fase === String(idx) ? "selected" : ""}>${PHASES[idx].num}/${PAGE_PHASES[page].length} · ${SHORT_PHASE_NAMES[idx]}</option>`).join("")}
           </select>
 
           <select class="exp-filter-select ${expCardFilters.cliente !== "all" ? "is-filtered" : ""}" data-exp-card-filter="cliente" aria-label="Cliente">
@@ -2603,7 +2715,7 @@
         <summary>
           <div class="exp-collapsible-summary-left">
             <span class="scope-dot active"></span>
-            <strong>${expKpiFilter === "completados" ? `Expedientes finalizados (${completedItems.length})` : expKpiFilter === "cerrados" ? `Expedientes cerrados (${closedItems.length})` : `Expedientes activos (${activeItems.length})`}</strong>
+            <strong>${expKpiFilter === "completados" ? `${L.Many} ${L.doneLong} (${completedItems.length})` : expKpiFilter === "cerrados" ? `${L.Many} cerrados (${closedItems.length})` : `${L.Many} ${L.active} (${activeItems.length})`}</strong>
           </div>
           <span class="exp-collapsible-toggle-text">${icon("chevronDown", 14)}</span>
         </summary>
@@ -2622,7 +2734,7 @@
           <summary>
             <div class="exp-collapsible-summary-left">
               <span class="scope-dot info"></span>
-              <strong>Expedientes finalizados (${completedItems.length})</strong>
+              <strong>${L.Many} ${L.doneLong} (${completedItems.length})</strong>
             </div>
             <span class="exp-collapsible-toggle-text">${icon("chevronDown", 14)}</span>
           </summary>
@@ -2637,7 +2749,7 @@
           <summary>
             <div class="exp-collapsible-summary-left">
               <span class="scope-dot closed"></span>
-              <strong>Expedientes cerrados (${closedItems.length})</strong>
+              <strong>${L.Many} cerrados (${closedItems.length})</strong>
             </div>
             <span class="exp-collapsible-toggle-text">${icon("chevronDown", 14)}</span>
           </summary>
@@ -3119,7 +3231,7 @@
     }
 
     // Ficha del expediente: expediente / suministro / fase / pestaña
-    if (activeSection === "expedientes" && activeParam) {
+    if ((activeSection === "expedientes" || activeSection === "estudios") && activeParam) {
       const exp = getActiveExpediente(activeParam);
       trail.push({ label: sectionName, go: sectionHref });
       if (!exp) { trail.push({ label: activeParam }); return trail; }
@@ -3136,9 +3248,11 @@
     // Selector / cotización: expedientes / expediente / selector / suministro / paso
     if (activeSection === "selector") {
       const exp = getActiveExpediente(activeParam || "SFN-2026-K9M2");
-      trail.push({ label: (player.nav.find(n => n.id === "expedientes") || {}).label || "Expedientes", go: `#${activeRole}/expedientes` });
+      // El selector es la fase 2 del Estudio (el proveedor llega desde Cotizaciones)
+      const selSec = activeRole === "proveedor" ? "cotizaciones" : "estudios";
+      trail.push({ label: (player.nav.find(n => n.id === selSec) || {}).label || "Estudios", go: `#${activeRole}/${selSec}` });
       if (exp) {
-        trail.push({ label: exp.id, title: getExpVisualMeta(exp).tituloGenerico, go: `#${activeRole}/expedientes/${exp.id}`, code: true });
+        trail.push({ label: exp.id, title: getExpVisualMeta(exp).tituloGenerico, go: activeRole === "proveedor" ? `#proveedor/cotizaciones` : `#${activeRole}/estudios/${exp.id}`, code: true });
         trail.push({ label: sectionName });
         const sum = getSelectorSuministro(exp);
         if (sum) trail.push({ label: `${sum.id} · ${sum.tipo}` });
@@ -3455,8 +3569,8 @@
   function renderCreateExpedienteView(creatorRole) {
     const isRoleAdmin = creatorRole === "admin";
     const breadcrumbBase = isRoleAdmin
-      ? `${SHOW_ADMIN_HUB ? `<a href="#admin/overview">Visión global</a> / ` : ""}<a href="#admin/expedientes">Expedientes</a> / <span>Crear expediente</span>`
-      : `<a href="#cliente/expedientes">Mis expedientes</a> / <span>Nuevo expediente</span>`;
+      ? `${SHOW_ADMIN_HUB ? `<a href="#admin/overview">Visión global</a> / ` : ""}<a href="#admin/estudios">Estudios</a> / <span>Nuevo estudio</span>`
+      : `<a href="#cliente/estudios">Mis estudios</a> / <span>Solicitar estudio</span>`;
 
     return `
       <div class="dossier-breadcrumb" style="margin-bottom:14px">
@@ -3465,7 +3579,7 @@
 
       <div class="admin-view-head" style="margin-bottom:${isRoleAdmin ? '22px' : '14px'}">
         <div>
-          <h1>Crear Expediente</h1>
+          <h1>${isRoleAdmin ? "Nuevo estudio" : "Solicitar estudio"}</h1>
         </div>
       </div>
 
@@ -3528,7 +3642,7 @@
           </div>
 
           <button class="suministro-add-btn" type="button" id="addSuministroRowBtn">
-            ${icon("plus", 14)} Añadir otro suministro al expediente
+            ${icon("plus", 14)} Añadir otro suministro al estudio
           </button>
         </section>
 
@@ -3560,7 +3674,7 @@
 
         <!-- Resumen calculado a partir de los suministros -->
         <section class="create-exp-card create-exp-summary" id="createExpSummary">
-          <div class="create-exp-card-head"><div><h3>${icon("activity", 18)} Resumen del expediente</h3></div></div>
+          <div class="create-exp-card-head"><div><h3>${icon("activity", 18)} Resumen del estudio</h3></div></div>
           <div class="create-exp-summary-grid">
             <div><span>Suministros</span><strong data-summary="count">1</strong></div>
             <div class="is-wide"><span>Qué se suministra (grupo › subgrupo)</span><strong data-summary="items">-</strong></div>
@@ -3570,11 +3684,11 @@
 
         <!-- Acciones Finales -->
         <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:10px">
-          <button class="admin-quiet-button" type="button" data-go="${isRoleAdmin ? '#admin/expedientes' : '#cliente/expedientes'}">
-            ← Expedientes
+          <button class="admin-quiet-button" type="button" data-go="${isRoleAdmin ? '#admin/estudios' : '#cliente/estudios'}">
+            ← Estudios
           </button>
           <button class="admin-primary-button" type="submit" id="submitCreateExpBtn" style="padding:10px 22px;font-size:0.85rem">
-            ${icon("check", 16)} ${isRoleAdmin ? "Crear Expediente" : "Solicitar Expediente"}
+            ${icon("check", 16)} ${isRoleAdmin ? "Crear estudio" : "Solicitar estudio"}
           </button>
         </div>
       </form>
@@ -3853,8 +3967,8 @@
 
     const breadcrumbHTML = `
       <div class="dossier-breadcrumb" style="margin-bottom:14px">
-        <a href="#${activeRole}/expedientes">← Volver a expedientes</a> /
-        <a href="#${activeRole}/expedientes/${exp.id}">${exp.id}</a> /
+        ${isRoleProveedor ? `<a href="#proveedor/cotizaciones">← Volver a cotizaciones</a> /` : `<a href="#${activeRole}/estudios">← Volver a estudios</a> /
+        <a href="#${activeRole}/estudios/${exp.id}${sum ? `?sumId=${sum.id}` : ""}">${exp.id}</a> /`}
         <span>${isRoleProveedor ? "Cotización" : "Selector de Proveedores"} · ${sumTitle}</span>
       </div>
     `;
@@ -4372,9 +4486,9 @@
     const cat = String(n.categoria || "").toLowerCase();
     const text = `${n.titulo || ""} ${n.descripcion || ""}`.toLowerCase();
     if (cat.includes("cotizaci") || cat.includes("preselecci") || text.includes("fase 2") || text.includes("selector")) return 1;
-    if (cat.includes("cierre") || cat.includes("pasaporte") || text.includes("pasaporte") || text.includes("cerrado")) return 3;
+    if (cat.includes("cierre") || cat.includes("pasaporte") || text.includes("pasaporte") || text.includes("cerrado")) return 4;
     if (text.includes("fase 1") || text.includes("pliego inicial")) return 0;
-    return 2;
+    return EXP_FIRST_PHASE;
   }
 
   // Historial de actividad del expediente (solo SOFEIN). Cada entrada guarda fase y suministro para poder filtrar.
@@ -4462,7 +4576,7 @@
       fecha: "Hoy, ahora",
       roles: [...new Set(roles)],
       accion,
-      enlace: ruta ? `#${roles[0]}/${ruta}` : `#${roles[0]}/expedientes/${exp.id}?tab=${tab}`,
+      enlace: ruta ? `#${roles[0]}/${ruta}` : `#${roles[0]}/expedientes/${exp.id}?tab=${tab}${sumId ? `&sumId=${sumId}` : ""}`,
       auto: true
     });
   }
@@ -4594,8 +4708,8 @@
     if (!sum) return exp.deliverables;
     if (sum.deliverables) return sum.deliverables;
 
-    const cloned = { 0: [], 1: [], 2: [], 3: [] };
-    [0, 1, 2, 3].forEach(pIdx => {
+    const cloned = { 0: [], 1: [], 2: [], 3: [], 4: [] };
+    PHASES.forEach((_, pIdx) => {
       const srcList = (exp.deliverables && exp.deliverables[pIdx]) || [];
       if (pIdx <= sum.faseActual) {
         cloned[pIdx] = srcList.map(d => ({
@@ -4627,7 +4741,15 @@
 
   function getActiveExpSuministro(exp) {
     if (!exp) return null;
-    const list = getRoleVisibleExpSuministros(exp, activeRole);
+    let list = getRoleVisibleExpSuministros(exp, activeRole);
+    // En la ficha, solo los suministros de la página abierta (Estudios / Expedientes)
+    if ((activeSection === "estudios" || activeSection === "expedientes") && activeParam) {
+      const page = activeRole === "proveedor" || activeRole === "destinatario" ? "expediente" : activeDossierPage;
+      if (page === "expediente") {
+        const onPage = list.filter(s => sumPageOf(s, exp) === "expediente");
+        if (onPage.length) list = onPage;
+      }
+    }
     if (!list.length) return null;
     let found = list.find(s => s.id === activeDossierSuministroId);
     if (!found) {
@@ -4643,7 +4765,7 @@
     if (sum && allList.length > 1) {
       return ensureSuministroDeliverables(exp, sum);
     }
-    [0, 1, 2, 3].forEach(idx => {
+    PHASES.forEach((_, idx) => {
       if (!exp.deliverables[idx]) exp.deliverables[idx] = [];
     });
     return exp.deliverables;
@@ -4821,7 +4943,7 @@
               ${entries.map(c => `
                 <tr class="${c.soloAdmin ? "is-private" : ""}">
                   <td><span class="doc-tbl-date">${c.fecha}</span></td>
-                  <td><span class="doc-tbl-phase">${Number.isInteger(c.fase) ? `${c.fase + 1}. ${SHORT_PHASE_NAMES[c.fase] || ""}` : "—"}</span></td>
+                  <td><span class="doc-tbl-phase">${Number.isInteger(c.fase) && PHASES[c.fase] ? `${PHASES[c.fase].page === "estudio" ? "Estudio" : "Exp."} · ${PHASES[c.fase].num}. ${SHORT_PHASE_NAMES[c.fase] || ""}` : "—"}</span></td>
                   <td><span class="doc-tbl-phase">${c.suministro && c.suministro !== "General" ? c.suministro : "General"}</span></td>
                   <td>
                     <span class="dossier-chip" style="font-size:0.68rem">${c.tipo}</span>
@@ -4972,10 +5094,39 @@
     `;
   }
 
+  // Abre la ficha en la página que toca (Estudios o Expedientes). Si el enlace apunta a la otra
+  // página (p. ej. un aviso antiguo a /expedientes/ de un suministro aún en estudio), se corrige la ruta.
+  function renderDossierRoute(page, expId) {
+    const exp = getActiveExpediente(expId);
+    const query = (location.hash.split("?")[1] || "");
+    const sumId = new URLSearchParams(query).get("sumId");
+    const resolved = resolveDossierPage(exp, page, sumId);
+    if (resolved !== page) {
+      activeSection = pageSection(resolved);
+      previousRouteKey = `${activeRole}/${activeSection}/${activeParam || ""}`;
+      try { history.replaceState(null, "", location.hash.replace(`/${pageSection(page)}/`, `/${pageSection(resolved)}/`)); } catch (e) { /* sin historial */ }
+    }
+    if (activeDossierPage !== resolved) {
+      activeDossierPage = resolved;
+      lastOpenedExpId = null;
+    }
+    return renderDossierBuilder(expId);
+  }
+
   function renderDossierBuilder(expId) {
     const exp = getActiveExpediente(expId);
-    const allExpSuministros = SUMINISTROS.filter(s => s.expId === exp.id);
-    const expSuministros = getRoleVisibleExpSuministros(exp, activeRole);
+    // Página activa: Estudios (fases 0-2) o Expedientes (3-4). Solo se enseñan sus suministros y fases.
+    const page = activeRole === "proveedor" || activeRole === "destinatario" ? "expediente" : activeDossierPage;
+    const isStudyPage = page === "estudio";
+    const pagePhaseIdx = PAGE_PHASES[page];
+    const firstPagePhase = pagePhaseIdx[0];
+    const lastPagePhase = pagePhaseIdx[pagePhaseIdx.length - 1];
+    const recordSums = SUMINISTROS.filter(s => s.expId === exp.id); // todos los del registro (estudio + expediente)
+    const onPage = s => isStudyPage || sumPageOf(s, exp) === "expediente";
+    const allExpSuministros = recordSums.filter(onPage);
+    const expSuministros = getRoleVisibleExpSuministros(exp, activeRole).filter(onPage);
+    const expView = getExpPageView(exp, page, activeRole === "proveedor" ? "proveedor" : null);
+    const pageWord = isStudyPage ? "estudio" : "expediente";
     const cambiosLog = ensureExpedienteRegistroCambios(exp);
 
     // Suministro pedido desde la tabla de Suministros (?sumId=) si pertenece a este expediente
@@ -4984,20 +5135,21 @@
 
     if (lastOpenedExpId !== exp.id || requestedSum) {
       lastOpenedExpId = exp.id;
-      const focusSum = requestedSum || expSuministros[0];
+      const focusSum = requestedSum || (isStudyPage && expSuministros.find(s => sumPageOf(s, exp) === "estudio" && s.estado !== "cerrado")) || expSuministros[0];
       activeDossierSuministroId = focusSum ? focusSum.id : null;
-      activeDossierPhase = focusSum ? Math.min(focusSum.faseActual, PHASES.length - 1) : Math.min(exp.faseActual, PHASES.length - 1);
+      activeDossierPhase = focusSum ? Math.min(focusSum.faseActual, PHASES.length - 1) : Math.min(expView.faseActual, PHASES.length - 1);
     }
 
 
     const currentSum = getActiveExpSuministro(exp);
-    const activeEntityPhaseActual = (currentSum && allExpSuministros.length > 1)
+    // Fase real del suministro (o del registro): puede quedar por encima de la página (estudio ya convertido)
+    const activeEntityPhaseActual = (currentSum && recordSums.length > 1)
       ? Math.min(currentSum.faseActual, PHASES.length - 1)
-      : Math.min(exp.faseActual, PHASES.length - 1);
+      : (currentSum ? Math.min(currentSum.faseActual ?? exp.faseActual, PHASES.length - 1) : Math.min(expView.faseActual, PHASES.length - 1));
 
-    if (activeDossierPhase >= PHASES.length) {
-      activeDossierPhase = PHASES.length - 1;
-    }
+    // La fase elegida siempre dentro de la página
+    if (activeDossierPhase < firstPagePhase) activeDossierPhase = firstPagePhase;
+    if (activeDossierPhase > lastPagePhase) activeDossierPhase = lastPagePhase;
 
     const delivMap = getActiveDeliverablesMap(exp);
     const rawPhaseDeliverables = delivMap[activeDossierPhase] || [];
@@ -5006,8 +5158,8 @@
     const isRoleCliente = activeRole === "cliente";
     const isRoleProveedor = activeRole === "proveedor";
 
-    // Metadatos visuales resumidos del expediente
-    const v = getExpVisualMeta(exp, activeRole);
+    // Metadatos visuales resumidos (de la parte de la página)
+    const v = getExpVisualMeta(expView, activeRole);
 
     const currentSumIconName = currentSum ? getSuministroTypeIcon(currentSum.tipo, currentSum.descripcion) : getSuministroTypeIcon(exp.producto);
 
@@ -5031,7 +5183,7 @@
     // 1. Sección plegable de Tarjetas por Suministro (filtrada según lo que concierne al perfil)
     const suministrosSectionTitle = isRoleProveedor
       ? `Mis suministros en este expediente (${expSuministros.length})`
-      : `Suministros del expediente (${expSuministros.length})`;
+      : `Suministros del ${pageWord} (${expSuministros.length})`;
 
     const suministrosCardsHTML = expSuministros.length >= 1 ? `
       <hr class="dossier-section-divider" />
@@ -5054,13 +5206,15 @@
             ${expSuministros.map(s => {
               const isSelected = currentSum && currentSum.id === s.id;
               const isSumClosed = s.estado === "cerrado" || !!exp.cerrado;
-              const sStep = s.estado === "finalizado" ? PHASES.length : Math.min((s.faseActual ?? 0) + 1, PHASES.length);
-              const sPhaseName = SHORT_PHASE_NAMES[Math.min(s.faseActual ?? 0, PHASES.length - 1)] || "Alcance";
-              const sDotClass = isSumClosed ? "is-closed" : s.estado === "finalizado" ? "is-completed" : s.accionesPendientes > 0 ? "is-pending-pulse" : "is-active";
+              const sStep = s.estado === "finalizado" ? pagePhaseIdx.length : Math.min(Math.max((s.faseActual ?? 0) - firstPagePhase + 1, 1), pagePhaseIdx.length);
+              const sInExp = isStudyPage && sumPageOf(s, exp) === "expediente";
+              const sPhaseName = sInExp ? "Contrato firmado" : (SHORT_PHASE_NAMES[Math.min(s.faseActual ?? 0, PHASES.length - 1)] || "Alcance");
+              const sDotClass = isSumClosed ? "is-closed" : (s.estado === "finalizado" || sInExp) ? "is-completed" : s.accionesPendientes > 0 ? "is-pending-pulse" : "is-active";
               const sumIconName = getSuministroTypeIcon(s.tipo, s.descripcion);
               const sFaseIdx = Math.min(s.faseActual ?? 0, PHASES.length - 1);
               const sIsFinished = isSumClosed || s.estado === "finalizado";
-              const sMiniBarsHTML = PHASES.map((p, idx) => {
+              const sMiniBarsHTML = pagePhaseIdx.map(idx => {
+                const p = PHASES[idx];
                 const isDone = idx < sFaseIdx || s.estado === "finalizado";
                 const isCurrent = !sIsFinished && idx === sFaseIdx;
                 return `<i class="exp-v2-bar ${isDone ? "is-done" : isCurrent ? "is-current" : ""}" title="${p.name}"></i>`;
@@ -5073,16 +5227,17 @@
                       <i class="exp-v2-dot ${sDotClass}"></i>
                       <span class="sum-type-icon-badge" title="${s.tipo}">${icon(sumIconName, 13)}</span>
                       <span class="dossier-sum-code">${s.id}</span>
+                      ${isStudyPage && sumPageOf(s, exp) === "expediente" ? `<span class="sum-in-exp-pill" title="Contrato firmado: este suministro ya está en Expedientes">${icon("folder", 11)} En expediente</span>` : ""}
                     </div>
                     <div style="display:inline-flex;align-items:center;gap:8px">
-                      <div class="exp-v2-phase-row phase-tone-${sStep}" title="Fase ${sStep} de ${PHASES.length}: ${sPhaseName}">
-                        <span class="exp-v2-phase-num">${sStep}/${PHASES.length}</span>
+                      <div class="exp-v2-phase-row phase-tone-${sStep}" title="Fase ${sStep} de ${pagePhaseIdx.length}: ${sPhaseName}">
+                        <span class="exp-v2-phase-num">${sStep}/${pagePhaseIdx.length}</span>
                         <span class="exp-v2-phase-name">${sPhaseName}</span>
-                        <div class="exp-v2-minichart" aria-label="Fase ${sStep} de ${PHASES.length}">
+                        <div class="exp-v2-minichart" aria-label="Fase ${sStep} de ${pagePhaseIdx.length}">
                           ${sMiniBarsHTML}
                         </div>
                       </div>
-                      ${isRoleAdmin ? (
+                      ${isRoleAdmin && !sInExp ? (
                         !isSumClosed ? `
                           <button type="button" class="btn-close-sum-inline" data-toggle-suministro-closed="${s.id}" data-exp-id="${exp.id}" title="Cerrar este suministro">
                             ${icon("archive", 11)} Cerrar
@@ -5133,11 +5288,9 @@
     const isCurrentContextClosed = !!exp.cerrado || (currentSum && currentSum.estado === "cerrado");
     const isCurrentContextFinished = isCurrentContextClosed || !!exp.finalizado || (currentSum && currentSum.estado === "finalizado");
 
-    // Vídeo de Flor: al proveedor solo le afectan las fases desde Gestión del pedido
-    const PROVIDER_FIRST_PHASE = 2;
-    if (activeRole === "proveedor" && activeDossierPhase < PROVIDER_FIRST_PHASE) activeDossierPhase = PROVIDER_FIRST_PHASE;
+    // Solo las fases de la página (el proveedor solo ve Expedientes: Gestión del pedido y Finalización)
     const stepperHTML = PHASES.map((p, idx) => {
-      if (activeRole === "proveedor" && idx < PROVIDER_FIRST_PHASE) return "";
+      if (idx < firstPagePhase || idx > lastPagePhase) return "";
       const isCurrent = idx === activeDossierPhase;
       const isDone = idx < activeEntityPhaseActual || (!isCurrentContextClosed && idx === PHASES.length - 1 && isCurrentContextFinished);
       const isClosedHere = isCurrentContextClosed && idx === activeEntityPhaseActual;
@@ -5175,7 +5328,12 @@
         ? `<span class="entity-status review"><i></i>En curso</span>`
         : `<span class="entity-status pending"><i></i>Pendiente</span>`;
 
-    const adminCompletePhaseBtnHTML = isRoleAdmin ? (
+    const isSumAlreadyInExp = isStudyPage && currentSum && sumPageOf(currentSum, exp) === "expediente";
+    const adminCompletePhaseBtnHTML = isSumAlreadyInExp ? `
+        <button class="admin-primary-button" type="button" data-go="#${activeRole}/expedientes/${exp.id}?sumId=${currentSum.id}" title="Este suministro ya tiene contrato y está en Expedientes">
+          ${icon("folder", 14)} Ver en Expedientes
+        </button>
+      ` : isRoleAdmin ? (
       isSelectedPhaseCompleted ? (isCurrentContextClosed ? `
         <button class="admin-quiet-button is-disabled-phase-btn" type="button" disabled title="Reabre primero el ${exp.cerrado ? "expediente" : "suministro"} para poder reabrir una fase">
           ${icon("refresh", 14)} Reabrir fase
@@ -5185,8 +5343,12 @@
           ${icon("refresh", 14)} Reabrir fase
         </button>
       `) : isSelectedPhaseFuture ? `
-        <button class="admin-primary-button is-disabled-phase-btn" type="button" disabled title="Debes completar primero la Fase ${activeEntityPhaseActual + 1}">
+        <button class="admin-primary-button is-disabled-phase-btn" type="button" disabled title="Debes completar primero la fase ${PHASES[Math.min(activeEntityPhaseActual, PHASES.length - 1)].num} (${PHASES[Math.min(activeEntityPhaseActual, PHASES.length - 1)].name})">
           ${icon("check", 14)} Completar fase
+        </button>
+      ` : activeDossierPhase === CONTRACT_PHASE ? `
+        <button class="admin-primary-button" type="button" data-advance-dossier-phase="${exp.id}" title="El suministro sale del Estudio y pasa a Expedientes">
+          ${icon("check", 14)} Completar y pasar a expediente
         </button>
       ` : `
         <button class="admin-primary-button" type="button" data-advance-dossier-phase="${exp.id}">
@@ -5239,11 +5401,14 @@
 
     // 5. Contenido de la sección activa adaptado al perfil
     const canSeePassportTab = isRoleAdmin || isDestinatario || v.isCompleted;
+    // En Estudios no hay registro de incidencias ni certificado (son del expediente)
+    if (isStudyPage && (activeDossierTab === "incidents" || activeDossierTab === "passport")) activeDossierTab = "deliverables";
     if ((activeDossierTab === "history" && (!isRoleAdmin || !SHOW_HISTORY_TAB)) || (activeDossierTab === "notes" && !isRoleAdmin) || (activeDossierTab === "passport" && !canSeePassportTab)) activeDossierTab = "deliverables";
     let tabContent = "";
     if (activeDossierTab === "deliverables") {
       const allExpDocs = [];
       PHASES.forEach((pObj, pIdx) => {
+        if (pIdx < firstPagePhase || pIdx > lastPagePhase) return; // solo las fases de la página
         const list = delivMap[pIdx] || [];
         list.forEach((delItem, sIdx) => {
           if (canRoleSeeDeliverable(delItem, activeRole)) {
@@ -5280,7 +5445,7 @@
 
       const allScopeBtnLabel = isRoleProveedor && currentSum
         ? `Todo mi Suministro ${currentSum.id} (${allExpDocs.length})`
-        : `Todo el Expediente (${allExpDocs.length})`;
+        : `Todo el ${isStudyPage ? "Estudio" : "Expediente"} (${allExpDocs.length})`;
 
       const docManagerBarHTML = `
         <div class="doc-manager-bar">
@@ -5288,7 +5453,7 @@
             <span style="font-size:0.74rem;font-weight:650;color:var(--entity-muted)">Alcance documental:</span>
             <div class="avisos-group-buttons">
               <button class="avisos-group-btn ${docScopeMode === "phase" ? "is-active" : ""}" type="button" data-doc-scope="phase">
-                Fase ${activeDossierPhase + 1} (${phaseVisibleDocs.length})
+                Fase ${PHASES[activeDossierPhase].num} (${phaseVisibleDocs.length})
               </button>
               <button class="avisos-group-btn ${docScopeMode === "all" ? "is-active" : ""}" type="button" data-doc-scope="all">
                 ${allScopeBtnLabel}
@@ -5335,7 +5500,7 @@
             <td class="col-doc-req"><span class="doc-tbl-date">${del.reqDate || "-"}</span></td>
             <td class="col-doc-upload"><span class="doc-tbl-date">${getDocUploadDateText(del)}</span></td>
             <td class="col-doc-origin"><span class="doc-tbl-origin">${getDocUploaderText(del)}</span></td>
-            <td class="col-doc-phase"><span class="doc-tbl-phase">${phaseIdx + 1}. ${SHORT_PHASE_NAMES[phaseIdx] || phaseName}</span></td>
+            <td class="col-doc-phase"><span class="doc-tbl-phase">${PHASES[phaseIdx] ? PHASES[phaseIdx].num : phaseIdx + 1}. ${SHORT_PHASE_NAMES[phaseIdx] || phaseName}</span></td>
             <td class="col-doc-state">${getTableDocStatusBadge(del.state)}</td>
             <td class="col-doc-actions">
               <div class="doc-tbl-actions is-icons">
@@ -5512,7 +5677,7 @@
               Fase
               <select data-history-filter="phase">
                 <option value="all">Todas las fases</option>
-                ${PHASES.map((p, i) => `<option value="${i}" ${historyPhaseFilter === String(i) ? "selected" : ""}>${p.num}. ${p.name}</option>`).join("")}
+                ${PHASES.map((p, i) => `<option value="${i}" ${historyPhaseFilter === String(i) ? "selected" : ""}>${p.page === "estudio" ? "Estudio" : "Expediente"} · ${p.num}. ${p.name}</option>`).join("")}
               </select>
             </label>
             <label>
@@ -5569,7 +5734,7 @@
               <span style="font-size:0.74rem;font-weight:650;color:var(--entity-muted)">Alcance de fase:</span>
               <div class="avisos-group-buttons">
                 <button class="avisos-group-btn ${commsPhaseScope === "phase" ? "is-active" : ""}" type="button" data-comms-phase-scope="phase">
-                  Fase ${activeDossierPhase + 1}: ${SHORT_PHASE_NAMES[activeDossierPhase] || PHASES[activeDossierPhase].name} (${countThisPhase})
+                  Fase ${PHASES[activeDossierPhase].num}: ${SHORT_PHASE_NAMES[activeDossierPhase] || PHASES[activeDossierPhase].name} (${countThisPhase})
                 </button>
                 <button class="avisos-group-btn ${commsPhaseScope === "all" ? "is-active" : ""}" type="button" data-comms-phase-scope="all">
                   Todas las fases (${countAllPhases})
@@ -5739,7 +5904,7 @@
         ${stickyHTML}
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
           <div class="dossier-breadcrumb" style="margin-bottom:0">
-            <a href="#${activeRole}/expedientes">← Volver a expedientes</a> / <span>${exp.id}</span>
+            <a href="#${activeRole}/${pageSection(page)}">← Volver a ${pageWord}s</a> / <span>${exp.id}</span>
           </div>
           ${roleScopeNoticeHTML}
         </div>
@@ -5814,28 +5979,38 @@
                 <span>${v.estadoLabel}</span>
               </span>
               <span class="exp-v2-code">${exp.id}</span>
+              ${!isRoleProveedor && !isDestinatario ? `<span class="dossier-page-kicker">${isStudyPage ? "Estudio" : "Expediente"}</span>` : ""}
             </div>
 
             <div class="dossier-exp-summary-actions">
-              ${isRoleAdmin ? (
+              ${isStudyPage && expHasPage(exp, "expediente") ? `
+                <button type="button" class="admin-quiet-button" data-go="#${activeRole}/expedientes/${exp.id}" title="Suministros de este estudio que ya tienen contrato">
+                  ${icon("folder", 13)} Ver expediente
+                </button>
+              ` : isRoleAdmin ? (
                 !exp.cerrado ? `
-                  <button type="button" class="btn-close-exp-anytime" data-toggle-exp-closed="${exp.id}" title="Cerrar expediente">
-                    ${icon("archive", 13)} Cerrar expediente
+                  <button type="button" class="btn-close-exp-anytime" data-toggle-exp-closed="${exp.id}" title="Cerrar ${pageWord}">
+                    ${icon("archive", 13)} Cerrar ${pageWord}
                   </button>
                 ` : `
-                  <button type="button" class="btn-close-exp-anytime is-closed-state" data-toggle-exp-closed="${exp.id}" title="Haz clic para reabrir el expediente">
-                    ${icon("check", 13)} Expediente cerrado (${exp.fechaCierre || "Cerrado"}) · Reabrir
+                  <button type="button" class="btn-close-exp-anytime is-closed-state" data-toggle-exp-closed="${exp.id}" title="Haz clic para reabrir el ${pageWord}">
+                    ${icon("check", 13)} ${isStudyPage ? "Estudio" : "Expediente"} cerrado (${exp.fechaCierre || "Cerrado"}) · Reabrir
                   </button>
                 `
               ) : (exp.cerrado ? `
                 <span class="dossier-chip" style="background:rgba(100,116,139,0.12);color:var(--entity-muted);font-weight:600">
-                  ${icon("check", 12)} Expediente cerrado
+                  ${icon("check", 12)} ${isStudyPage ? "Estudio" : "Expediente"} cerrado
                 </span>
               ` : "")}
+              ${!isStudyPage && !isRoleProveedor && !isDestinatario && expHasPage(exp, "estudio", activeRole) ? `
+                <button type="button" class="admin-quiet-button" data-go="#${activeRole}/estudios/${exp.id}" title="Alcance, proveedores y contrato de estos suministros">
+                  ${icon("search", 13)} Ver estudio
+                </button>
+              ` : ""}
             </div>
           </div>
 
-          ${renderExpPhaseBar(exp, v, activeRole)}
+          ${renderExpPhaseBar(expView, v, activeRole)}
 
           <h2 class="dossier-exp-generic-title">${v.tituloGenerico}</h2>
 
@@ -5866,7 +6041,7 @@
           </div>
           ${(() => {
             // Reunión 1 dic: pendientes dentro de la caja blanca, sin caja naranja; los enlaces bajan a su sitio
-            const acts = (!exp.cerrado && v.hasPendingAction) ? getExpPendingActions(exp, activeRole) : [];
+            const acts = (!expView.cerrado && v.hasPendingAction) ? getExpPendingActions(expView, activeRole) : [];
             if (!acts.length) return "";
             return `
               <div class="dossier-pending-inline">
@@ -5936,10 +6111,10 @@
           <button class="dossier-tab-btn ${activeDossierTab === "deliverables" ? "is-active" : ""}" type="button" data-switch-dossier-tab="deliverables">
             ${icon("file", 16)} Documentación
           </button>
-          <button class="dossier-tab-btn ${activeDossierTab === "incidents" ? "is-active" : ""}" type="button" data-switch-dossier-tab="incidents">
+          ${!isStudyPage ? `<button class="dossier-tab-btn ${activeDossierTab === "incidents" ? "is-active" : ""}" type="button" data-switch-dossier-tab="incidents">
             ${icon("alert", 16)} Registro de incidencias y cambios
             ${totalRegistroBadge ? `<b class="badge">${totalRegistroBadge}</b>` : ""}
-          </button>
+          </button>` : ""}
           <button class="dossier-tab-btn ${activeDossierTab === "comms" ? "is-active" : ""}" type="button" data-switch-dossier-tab="comms">
             ${icon("inbox", 16)} Avisos
             ${expNotices.length ? `<b class="badge">${expNotices.length}</b>` : ""}
@@ -5954,7 +6129,7 @@
               ${icon("activity", 16)} Historial
             </button>
           ` : ""}
-          ${canSeePassportTab ? `
+          ${canSeePassportTab && !isStudyPage ? `
             <button class="dossier-tab-btn is-passport-tab ${activeDossierTab === "passport" ? "is-active" : ""}" type="button" data-switch-dossier-tab="passport">
               ${icon("award", 16)} Certificado SOFEIN
             </button>
@@ -6416,7 +6591,8 @@
 
   // Ruta al suministro dentro de su expediente (pestaña de entregables con el suministro activo)
   function getSuministroDossierHash(s, role = activeRole) {
-    return `#${role}/expedientes/${s.expId}?tab=deliverables&sumId=${s.id}`;
+    const sec = (role === "admin" || role === "cliente") && phasePageOf(s.faseActual ?? 0) === "estudio" ? "estudios" : "expedientes";
+    return `#${role}/${sec}/${s.expId}?tab=deliverables&sumId=${s.id}`;
   }
 
   // Cálculo reactivo de pendientes para las burbujas del menú lateral (pendientes, no activos)
@@ -6429,13 +6605,13 @@
       if (withActions > 0) return withActions;
       return sumList.filter(s => s.estado === "activo").length;
     }
-    if (navId === "expedientes") {
-      const roleExps = getExpedientesForRole(role);
+    if (navId === "expedientes" || navId === "estudios") {
+      const roleExps = getPageExpedientesForRole(role, navId === "estudios" ? "estudio" : "expediente");
       const pendingActionCount = roleExps.filter(e => {
         const meta = getExpVisualMeta(e, role);
         return meta.hasPendingAction;
       }).length;
-      return pendingActionCount > 0 ? pendingActionCount : roleExps.filter(e => !e.cerrado).length;
+      return pendingActionCount > 0 ? pendingActionCount : roleExps.filter(e => !e.cerrado && !e.finalizado).length;
     }
     if (navId === "avisos") {
       return NOTICES.filter(n => canRoleSeeNotice(n, role) && !discardedNotices.has(n.id)).length;
@@ -6551,8 +6727,9 @@
       case "fase": {
         const fIndices = Array.from(new Set(optionRows.map(s => s.faseActual))).sort((a, b) => a - b);
         return fIndices.map(fIdx => {
+          const ph = PHASES[fIdx] || {};
           const name = SHORT_PHASE_NAMES[fIdx] || `Fase ${fIdx + 1}`;
-          return `<option value="${fIdx}" ${suministrosFilters.fase === String(fIdx) ? "selected" : ""}>Fase ${fIdx + 1}: ${name}</option>`;
+          return `<option value="${fIdx}" ${suministrosFilters.fase === String(fIdx) ? "selected" : ""}>${ph.page === "expediente" ? "Expediente" : "Estudio"} · ${ph.num || fIdx + 1}. ${name}</option>`;
         }).join("");
       }
       case "acciones": {
@@ -6796,8 +6973,8 @@
           const fName = SHORT_PHASE_NAMES[s.faseActual] || fInfo.name || `Fase ${s.faseActual + 1}`;
           return `
             <td>
-              <span class="dossier-phase-pill is-active">
-                Fase ${s.faseActual + 1}: ${fName}
+              <span class="dossier-phase-pill is-active" title="${fInfo.page === "expediente" ? "En Expedientes" : "En Estudios"}">
+                ${fInfo.page === "expediente" ? "Expediente" : "Estudio"} · ${fInfo.num || s.faseActual + 1}. ${fName}
               </span>
             </td>
           `;
@@ -7751,9 +7928,10 @@
       return renderCreateExpedienteView("admin");
     }
 
-    if (section === "expedientes") {
-      if (param) return renderDossierBuilder(param);
-      return renderExpedientesBandejaVisual("admin", EXPEDIENTES);
+    if (section === "estudios" || section === "expedientes") {
+      const page = section === "estudios" ? "estudio" : "expediente";
+      if (param) return renderDossierRoute(page, param);
+      return renderExpedientesBandejaVisual("admin", getPageExpedientesForRole("admin", page), page);
     }
 
     if (section === "suministros") {
@@ -8332,9 +8510,10 @@
       return renderCreateExpedienteView("cliente");
     }
 
-    if (section === "expedientes") {
-      if (param) return renderDossierBuilder(param);
-      return renderExpedientesBandejaVisual("cliente", getExpedientesForRole("cliente"));
+    if (section === "estudios" || section === "expedientes") {
+      const page = section === "estudios" ? "estudio" : "expediente";
+      if (param) return renderDossierRoute(page, param);
+      return renderExpedientesBandejaVisual("cliente", getPageExpedientesForRole("cliente", page), page);
     }
     if (section === "suministros") {
       return renderSuministrosSection("cliente");
@@ -8361,10 +8540,10 @@
       return renderSelectorProveedoresView(param || "SFN-2026-K9M2");
     }
 
-    if (section === "expedientes") {
-      if (param) return renderDossierBuilder(param);
+    if (section === "expedientes" || section === "estudios") {
+      if (param) return renderDossierRoute("expediente", param);
 
-      return renderExpedientesBandejaVisual("proveedor", getExpedientesForRole("proveedor"));
+      return renderExpedientesBandejaVisual("proveedor", getPageExpedientesForRole("proveedor", "expediente"), "expediente");
     }
 
     if (section === "cotizaciones") {
@@ -8483,8 +8662,8 @@
     if (role === "proveedor") {
       const prv = DIRECTORIO_PROVEEDORES.find(p => p.id === "PRV-01") || DIRECTORIO_PROVEEDORES[0];
       const prvSums = SUMINISTROS.filter(s => s.proveedor && s.proveedor.toLowerCase().includes("iberrail"));
-      const activeSums = prvSums.filter(s => s.estado !== "cerrado" && s.faseActual < 3);
-      const completedSums = prvSums.filter(s => s.estado === "cerrado" || s.faseActual >= 3);
+      const activeSums = prvSums.filter(s => s.estado !== "cerrado" && s.faseActual < PHASES.length - 1);
+      const completedSums = prvSums.filter(s => s.estado === "cerrado" || s.faseActual >= PHASES.length - 1);
       const prvExps = EXPEDIENTES.filter(e =>
         (e.proveedor && e.proveedor.toLowerCase().includes("iberrail")) ||
         e.id === "SFN-2026-K9M2" ||
@@ -8675,7 +8854,7 @@
         s.cliente.toLowerCase().includes((cli.nombre || "").split(",")[0].toLowerCase())
       )
     );
-    const activeCliExps = cliExps.filter(e => !e.cerradoManual && e.faseActual < 3);
+    const activeCliExps = cliExps.filter(e => !e.cerradoManual && e.faseActual < PHASES.length - 1);
 
     const totalBudgetNum = cliSums.reduce((acc, s) => {
       const n = parseInt(String(s.presupuesto || "0").replace(/[^\d]/g, ""), 10);
@@ -8846,21 +9025,21 @@
         desc: "Pliego de prescripciones técnicas Adif y replanteo de vía aprobados"
       },
       {
-        phase: "Fase 2: Proveedores",
+        phase: "Estudio · Proveedores",
         fecha: "16 jun 2026",
         actor: "SOFEIN Digital",
         estado: "Adjudicado a " + exp.proveedor,
         desc: "Búsqueda y preselección de proveedores, cotizaciones y adjudicación"
       },
       {
-        phase: "Fase 3: Gestión del pedido",
+        phase: "Expediente · Gestión del pedido",
         fecha: "02 jul 2026",
         actor: exp.proveedor,
         estado: "Lote Homologado y Expedido",
         desc: "Hoja de pedido formalizada, ensayos de laboratorio ENAC y logística de entrega"
       },
       {
-        phase: "Fase 4: Finalización",
+        phase: "Expediente · Finalización",
         fecha: "16 jul 2026",
         actor: exp.destinatarioFinal,
         estado: "Recepción técnica y certificado",
@@ -9507,8 +9686,9 @@
       }
 
       // 2. Ficha o detalle de expediente
-      if (activeSection === "expedientes" && activeParam) {
-        return `#${targetRole}/expedientes/${activeParam}${querySuffix}`;
+      if ((activeSection === "expedientes" || activeSection === "estudios") && activeParam) {
+        const sec = (targetRole === "admin" || targetRole === "cliente") ? activeSection : "expedientes";
+        return `#${targetRole}/${sec}/${activeParam}${querySuffix}`;
       }
 
       // 3. Selector & Matching de ofertas de un expediente
@@ -10033,7 +10213,7 @@
           deliverables: {
             0: [...generalDocs],
             1: fase2Docs.map(d => ({ ...d })),
-            2: [], 3: [], 4: [], 5: [], 6: []
+            2: [], 3: [], 4: []
           }
         };
 
@@ -10075,7 +10255,7 @@
             newSum.deliverables = {
               0: [...generalDocs.map(d => ({ ...d, visibleTo: [...d.visibleTo] })), ...sumDocs],
               1: fase2Docs.map(d => ({ ...d })),
-              2: [], 3: []
+              2: [], 3: [], 4: []
             };
           } else {
             newExpediente.deliverables[0].push(...sumDocs);
@@ -10086,7 +10266,7 @@
 
         addExpedienteCambioLog(newExpediente, {
           tipo: "Alta de expediente", suministro: "General", fase: 0,
-          titulo: isRoleAdmin ? `SOFEIN crea el expediente para ${cliente}` : `${cliente} solicita el expediente`,
+          titulo: isRoleAdmin ? `SOFEIN crea el estudio para ${cliente}` : `${cliente} solicita el estudio`,
           detalle: `${newSums.length} ${newSums.length === 1 ? "suministro" : "suministros"}: ${newSums.map(x => `${x.id} ${x.tipo}`).join(", ")}`
         });
         if (isRoleAdmin) {
@@ -10096,23 +10276,23 @@
             exp: newExpediente,
             roles: ["cliente"],
             categoria: "Nuevo Expediente",
-            titulo: `SOFEIN ha creado el expediente ${newId} para ti`,
-            descripcion: `Revisa el expediente "${newExpediente.tituloGenerico}" y confirma que los datos son correctos.`,
-            accion: "Confirmar expediente"
+            titulo: `SOFEIN ha creado el estudio ${newId} para ti`,
+            descripcion: `Revisa el estudio "${newExpediente.tituloGenerico}" y confirma que los datos son correctos.`,
+            accion: "Confirmar estudio"
           });
-          showToast(`✓ Expediente ${newId} creado. El cliente ha recibido un aviso para confirmarlo.`);
-          location.hash = `#admin/expedientes/${newId}`;
+          showToast(`✓ Estudio ${newId} creado. El cliente ha recibido un aviso para confirmarlo.`);
+          location.hash = `#admin/estudios/${newId}`;
         } else {
           pushAutoNotice({
             exp: newExpediente,
             roles: ["admin"],
             categoria: "Validación de Expediente",
-            titulo: `Solicitud de nuevo expediente (${newId})`,
-            descripcion: `${cliente} ha solicitado el expediente "${newExpediente.tituloGenerico}". Revísalo y valídalo.`,
-            accion: "Validar expediente"
+            titulo: `Solicitud de nuevo estudio (${newId})`,
+            descripcion: `${cliente} ha solicitado el estudio "${newExpediente.tituloGenerico}". Revísalo y valídalo.`,
+            accion: "Validar estudio"
           });
           showToast(`✓ Solicitud ${newId} enviada a SOFEIN para validación.`);
-          location.hash = `#cliente/expedientes/${newId}`;
+          location.hash = `#cliente/estudios/${newId}`;
         }
       });
     }
@@ -11310,21 +11490,21 @@
         formalizacion.fechaValidacionSofein = "Hoy, ahora";
 
         // Marcar entregables de Fase 3 como validados
-        if (exp.deliverables[2] && exp.deliverables[2].length) {
-          exp.deliverables[2].forEach(d => { d.state = "complete"; });
+        if (exp.deliverables[CONTRACT_PHASE] && exp.deliverables[CONTRACT_PHASE].length) {
+          exp.deliverables[CONTRACT_PHASE].forEach(d => { d.state = "complete"; });
         } else {
-          exp.deliverables[2] = [
+          exp.deliverables[CONTRACT_PHASE] = [
             { name: "Hoja de Pedido Formalizada (Delimitación Responsabilidad)", owner: "SOFEIN", state: "complete", format: "PDF", file: `Hoja-Pedido-${exp.id}.pdf`, date: "Hoy" },
             { name: "Acuerdo Marco Plataforma Firmado", owner: "Cliente", state: "complete", format: "Digital", file: `Acuerdo-Marco-${exp.id}.pdf`, date: "Hoy" }
           ];
         }
 
         // Avanzar a Fase 4 (Fabricación & Calidad) si estaba en Fase 3 o anterior
-        if (exp.faseActual <= 2) {
-          exp.faseActual = 3;
-          activeDossierPhase = 3;
-          if (!exp.deliverables[3] || exp.deliverables[3].length === 0) {
-            exp.deliverables[3] = [
+        if (exp.faseActual <= CONTRACT_PHASE) {
+          exp.faseActual = EXP_FIRST_PHASE;
+          activeDossierPhase = EXP_FIRST_PHASE;
+          if (!exp.deliverables[EXP_FIRST_PHASE] || exp.deliverables[EXP_FIRST_PHASE].length === 0) {
+            exp.deliverables[EXP_FIRST_PHASE] = [
               { name: "Orden de Fabricación y Programa de Ensayos", owner: "SOFEIN", state: "complete", format: "PDF", file: `OF-${exp.id}.pdf`, date: "Hoy" },
               { name: "Ficha Técnica de Lote y Análisis de Material", owner: "Proveedor", state: "pending", format: "PDF", file: null, date: "Requerido en fabricación" },
               { name: "Certificado de Ensayos en Laboratorio Acreditado ENAC", owner: "Proveedor", state: "pending", format: "PDF / Lab", file: null, date: "Requerido en fabricación" }
@@ -11384,21 +11564,28 @@
           activeDossierPhase = nextIdx;
           if (currentSum && expSuministros.length > 1) {
             currentSum.faseActual = Math.max(currentSum.faseActual, nextIdx);
-            currentSum.faseNombre = `${nextIdx + 1}. ${PHASES[nextIdx].name}`;
+            currentSum.faseNombre = `${PHASES[nextIdx].num}. ${PHASES[nextIdx].name}`;
             // Actualizar fase general del expediente a la mínima/media activa
             exp.faseActual = Math.max(exp.faseActual, nextIdx);
           } else {
             exp.faseActual = nextIdx;
+            if (currentSum) {
+              currentSum.faseActual = nextIdx;
+              currentSum.faseNombre = `${PHASES[nextIdx].num}. ${PHASES[nextIdx].name}`;
+            }
           }
 
           if (!delivMap[nextIdx] || delivMap[nextIdx].length === 0) {
             const defaultByPhase = {
               1: [{ name: "Comparativa de Proveedores Homologados", reqDate: "Hoy", owner: "SOFEIN", state: "review", format: "PDF", file: null, date: "En curso", visibleTo: ["admin", "cliente"], notes: "Fase de selección de proveedor" }],
               2: [
+                { name: "Contrato del suministro", reqDate: "Hoy", owner: "SOFEIN", state: "pending", format: "PDF", file: null, date: "Pendiente de firmas", visibleTo: ["admin", "cliente", "proveedor"], notes: "Sin contrato firmado no se abre el expediente" }
+              ],
+              3: [
                 { name: "Hoja de Pedido Formalizada", reqDate: "Hoy", owner: "SOFEIN", state: "review", format: "PDF", file: `Hoja-Pedido-${exp.id}.pdf`, date: "Hoy", visibleTo: ["admin", "cliente", "proveedor"], notes: "Acuerdo vinculante" },
                 { name: "Certificado de Ensayos de Calidad ENAC", reqDate: "Hoy", owner: "Proveedor", state: "pending", format: "PDF / Lab", file: null, date: "Pendiente", visibleTo: ["admin", "cliente", "proveedor", "destinatario"], notes: "Control de fabricación" }
               ],
-              3: [
+              4: [
                 { name: "Acta de Recepción en Destino", reqDate: "Hoy", owner: "Cliente", state: "pending", format: "PDF", file: null, date: "Pendiente", visibleTo: ["admin", "cliente", "proveedor", "destinatario"], notes: "Descarga a pie de vía" },
                 { name: "Certificado SOFEIN", reqDate: "Hoy", owner: "SOFEIN", state: "pending", format: "Certificado", file: null, date: "Al cierre", visibleTo: ["admin", "cliente", "proveedor", "destinatario"], notes: "Trazabilidad consolidada" }
               ]
@@ -11406,31 +11593,49 @@
             delivMap[nextIdx] = defaultByPhase[nextIdx] || [];
           }
 
+          const leavesStudy = phasePageOf(currentIdx) === "estudio" && phasePageOf(nextIdx) === "expediente";
           addExpedienteCambioLog(exp, {
-            tipo: "Avance de fase",
+            tipo: leavesStudy ? "Paso a expediente" : "Avance de fase",
             suministro: currentSum && expSuministros.length > 1 ? currentSum.id : "Expediente",
-            titulo: `Fase ${currentIdx + 1} (${PHASES[currentIdx].name}) completada · Avance a ${PHASES[nextIdx].name}`,
+            titulo: leavesStudy
+              ? `Contrato firmado · ${currentSum ? currentSum.id : exp.id} pasa del Estudio al Expediente`
+              : `Fase ${PHASES[currentIdx].num} (${PHASES[currentIdx].name}) completada · Avance a ${PHASES[nextIdx].name}`,
             detalle: "Hitos de la fase validados por SOFEIN Admin.",
             fase: currentIdx
           });
           pushAutoNotice({
             exp, sumId: currentSum ? currentSum.id : null, roles: ["cliente", "proveedor"],
             categoria: "Avance de Fase", tagClass: "complete",
-            titulo: `${currentSum ? currentSum.id : exp.id} pasa a la fase ${PHASES[nextIdx].num}. ${PHASES[nextIdx].name}`,
-            descripcion: `SOFEIN ha completado la fase ${currentIdx + 1} (${PHASES[currentIdx].name}).`,
-            accion: "Ver expediente", tab: "deliverables"
+            titulo: leavesStudy
+              ? `${currentSum ? currentSum.id : exp.id} pasa a Expedientes: ${PHASES[nextIdx].name}`
+              : `${currentSum ? currentSum.id : exp.id} pasa a la fase ${PHASES[nextIdx].num}. ${PHASES[nextIdx].name}`,
+            descripcion: `SOFEIN ha completado la fase ${PHASES[currentIdx].num} (${PHASES[currentIdx].name}).`,
+            accion: leavesStudy ? "Ver expediente" : (phasePageOf(nextIdx) === "estudio" ? "Ver estudio" : "Ver expediente"), tab: "deliverables"
           });
-          showToast(`✓ Fase ${currentIdx + 1} completada. Avanzado a ${PHASES[nextIdx].num}. ${PHASES[nextIdx].name}`);
+          if (leavesStudy) {
+            // El suministro sale del Estudio: se abre en la página de Expedientes
+            showToast(`✓ Contrato completado. ${currentSum ? currentSum.id : exp.id} pasa a Expedientes (${PHASES[nextIdx].name}).`);
+            const stillInStudy = SUMINISTROS.some(x => x.expId === exp.id && (x.faseActual ?? 0) <= CONTRACT_PHASE && x.estado !== "cerrado");
+            if (!stillInStudy) {
+              location.hash = `#admin/expedientes/${exp.id}${currentSum ? `?sumId=${currentSum.id}` : ""}`;
+              return;
+            }
+            activeDossierSuministroId = null;
+            lastOpenedExpId = null;
+            renderApp();
+            return;
+          }
+          showToast(`✓ Fase ${PHASES[currentIdx].num} completada. Avanzado a ${PHASES[nextIdx].num}. ${PHASES[nextIdx].name}`);
           renderApp();
         } else {
-          // Si está en la última fase (Fase 4: Finalización), marca finalizado/cerrado
+          // Si está en la última fase (Finalización), marca finalizado
           if (currentSum && expSuministros.length > 1) {
             currentSum.estado = "finalizado";
             currentSum.accionesPendientes = 0;
-            showToast(`✓ Fase 4 completada para el suministro ${currentSum.id}.`);
+            showToast(`✓ Finalización completada para el suministro ${currentSum.id}.`);
           } else {
             exp.finalizado = true;
-            showToast(`✓ Fase 4 (Finalización) completada para el expediente ${exp.id}.`);
+            showToast(`✓ Finalización completada para el expediente ${exp.id}.`);
           }
           renderApp();
         }
@@ -11449,7 +11654,7 @@
         const reopenIdx = activeDossierPhase;
         if (isMultiSum) {
           currentSum.faseActual = reopenIdx;
-          currentSum.faseNombre = `${reopenIdx + 1}. ${PHASES[reopenIdx].name}`;
+          currentSum.faseNombre = `${PHASES[reopenIdx].num}. ${PHASES[reopenIdx].name}`;
           if (currentSum.estado === "finalizado") currentSum.estado = "activo";
           exp.faseActual = Math.max(...expSuministros.map(s => s.faseActual ?? 0));
         } else {
@@ -11457,7 +11662,7 @@
           exp.finalizado = false;
           if (currentSum) {
             currentSum.faseActual = reopenIdx;
-            currentSum.faseNombre = `${reopenIdx + 1}. ${PHASES[reopenIdx].name}`;
+            currentSum.faseNombre = `${PHASES[reopenIdx].num}. ${PHASES[reopenIdx].name}`;
             if (currentSum.estado === "finalizado") currentSum.estado = "activo";
           }
         }
@@ -11465,11 +11670,11 @@
         addExpedienteCambioLog(exp, {
           tipo: "Reapertura de fase",
           suministro: isMultiSum ? currentSum.id : "Expediente",
-          titulo: `Fase ${reopenIdx + 1} (${PHASES[reopenIdx].name}) reabierta`,
+          titulo: `Fase ${PHASES[reopenIdx].num} (${PHASES[reopenIdx].name}) reabierta`,
           detalle: "Fase reabierta por SOFEIN Admin.",
           fase: reopenIdx
         });
-        showToast(`✓ Fase ${reopenIdx + 1} (${PHASES[reopenIdx].name}) reabierta.`);
+        showToast(`✓ Fase ${PHASES[reopenIdx].num} (${PHASES[reopenIdx].name}) reabierta.`);
         renderApp();
       });
     });
