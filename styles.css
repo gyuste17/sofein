@@ -10322,3 +10322,34 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 /* Bloque 5 (v74): expediente desde cero */
 .create-direct-intro { display: flex; align-items: flex-start; gap: 8px; max-width: 920px; margin: -8px auto 18px; padding: 10px 14px; border: 1px solid var(--entity-line); border-radius: 10px; background: var(--entity-panel); font-size: 0.8rem; color: var(--entity-muted); line-height: 1.45; }
 .create-direct-intro svg { flex-shrink: 0; margin-top: 2px; color: var(--entity-accent); }
+/* Bloque 6 (v75): acta de recepción */
+.acta-card { margin: 12px 0 16px; padding: 14px 16px; border: 1px solid var(--entity-line); border-radius: 12px; background: var(--entity-panel); }
+.acta-card.is-ok { border-color: rgba(34, 163, 90, 0.35); }
+.acta-card.is-empty { border-style: dashed; }
+.acta-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.acta-head > div { display: grid; gap: 4px; min-width: 0; flex: 1 1 260px; }
+.acta-head p { margin: 0; font-size: 0.8rem; color: var(--entity-muted); }
+.acta-obs { margin: 10px 0 0; display: flex; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--entity-muted); }
+.acta-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.cert-acta-list { display: grid; gap: 8px; margin: 10px 0 14px; }
+.cert-acta-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--entity-line); border-radius: 10px; flex-wrap: wrap; }
+.cert-acta-row .cert-doc-main { flex: 1 1 220px; min-width: 0; display: grid; gap: 2px; }
+.cert-acta-row small { color: var(--entity-muted); font-size: 0.74rem; }
+.mejora-msg { display: block; margin-top: 4px; font-size: 0.72rem; color: var(--entity-muted); }
+.mejora-actions { display: grid; gap: 6px; margin-top: 6px; }
+.mejora-details { margin-top: 6px; }
+.create-sum-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.create-sum-lines li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--entity-line); border-radius: 8px; font-size: 0.8rem; color: var(--entity-muted); }
+.create-sum-lines li strong { color: var(--entity-text); }
+.create-sum-n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 0.68rem; font-weight: 700; color: var(--entity-accent); background: color-mix(in srgb, var(--entity-accent) 12%, transparent); }
+.create-review-dl > div { grid-template-columns: 110px minmax(0, 1fr); }
+.create-review-note { margin: 0; font-size: 0.78rem; color: var(--entity-muted); }
+/* F4/F5/F7 */
+.create-exp-label-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }
+.create-exp-label-row .create-exp-hint { position: relative; margin-left: auto; border: 0; background: transparent; padding: 0 2px; font: inherit; font-size: 0.85rem; line-height: 1; }
+.create-exp-label-row .create-exp-hint::after { content: attr(data-tip); position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 20; width: min(260px, 70vw); padding: 8px 10px; border-radius: 8px; background: #0f172a; color: #fff; font-size: 0.72rem; font-weight: 500; line-height: 1.4; text-align: left; white-space: normal; opacity: 0; pointer-events: none; transition: opacity 0.12s; }
+.create-exp-label-row .create-exp-hint:hover::after, .create-exp-label-row .create-exp-hint:focus-visible::after, .create-exp-label-row .create-exp-hint:focus::after { opacity: 1; }
+.selector-quote-validation.is-devuelta { justify-content: space-between; }
+.selector-quote-return[open] .selector-quote-return-form { justify-content: flex-end; }
+.selector-quote-validation.is-devuelta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.quote-return-comment { margin-left: auto; font-style: normal; text-align: right; }

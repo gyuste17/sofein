@@ -791,6 +791,9 @@
       demo.proveedor = "IberRail Components, S.L.";
       demo.contratoDemo = { estado: "pendiente_firmas", generadoFecha: "02 dic 2026" };
     }
+    // F1 demo: SUM-02 (H6T4) entregado y en Finalización, a falta de generar el acta
+    const s2 = SUMINISTROS.find(x => x.id === "SUM-02");
+    if (s2) { s2.faseActual = PHASES.length - 1; s2.faseNombre = `${PHASES[s2.faseActual].num}. ${PHASES[s2.faseActual].name}`; s2.estadoPedido = 4; }
     // Proceso convencional (A): W4P7 y un estudio nuevo de Infraestructuras del Norte con la oferta de SOFEIN enviada
     const w4 = EXPEDIENTES.find(e => e.id === "SFN-2026-W4P7");
     if (w4) {
@@ -2375,6 +2378,9 @@
         if (m.faseSelector === "comparativa" && !m.adjudicacionConfirmadaCliente) out.push({ label: `Comparar ofertas y elegir proveedor (${s.id})`, go: sel(s) });
         if (m.faseSelector === "oferta_cliente" && (getOfertaVigente(m) || {}).estado === "enviada") out.push({ label: `Revisar la oferta de SOFEIN (${s.id})`, go: sel(s) });
       });
+      if (inExp) sums.forEach(s => {
+        if (s.acta && s.acta.estado === "emitida") out.push({ label: `Validar el acta de recepción ${s.acta.codigo} (${s.id})`, go: `${base}?sumId=${s.id}` });
+      });
       sums.forEach(s => {
         if ((s.faseActual ?? 0) !== CONTRACT_PHASE) return;
         getSumContratos(exp, s).forEach(c => {
@@ -2396,6 +2402,11 @@
     }
     // SOFEIN
     if (exp.estado === "pending_validation" && inStudy) out.push({ label: "Validar la solicitud del cliente", go: base });
+    if (inExp) sums.forEach(s => {
+      if ((s.faseActual ?? 0) < PHASES.length - 1 || (s.estado && s.estado !== "activo") || exp.finalizado) return;
+      if (!s.acta && getOrderStateIdx(s) >= 4) out.push({ label: `Generar el acta de recepción (${s.id})`, go: `${base}?sumId=${s.id}` });
+      else if (s.acta && s.acta.estado === "validada") out.push({ label: `Acta validada: emitir el certificado y finalizar (${s.id})`, go: `${base}?sumId=${s.id}` });
+    });
     regs.filter(i => !i.adendaId).forEach(i => {
       const falta = [!i.firmaCliente && i.parte !== "proveedor" && "cliente", !i.firmaProveedor && i.parte !== "cliente" && "proveedor"].filter(Boolean);
       out.push({ label: `Registro ${i.id} abierto${falta.length ? ` (falta firma del ${falta.join(" y del ")})` : ""}`, go: `${base}?tab=incidents` });
@@ -2426,6 +2437,7 @@
       else if (m.faseSelector === "peticion_cotizaciones") out.push({ label: conv ? `Validar ofertas y enviar la oferta de SOFEIN al cliente (${s.id})` : `Revisar y validar las ofertas recibidas (${s.id})`, go: sel(s) });
       else if (m.faseSelector === "oferta_cliente" && of && of.estado === "cambios") out.push({ label: `El cliente pide cambios en la oferta: preparar la versión ${of.v + 1} (${s.id})`, go: sel(s) });
       else if (m.faseSelector === "oferta_cliente" && of && of.estado === "aceptada") out.push({ label: `Oferta aceptada: validar y pasar a Contrato (${s.id})`, go: sel(s) });
+      else if (m.faseSelector === "comparativa" && Object.values(m.mejoras || {}).some(x => x.estado === "pendiente_sofein")) out.push({ label: `El cliente pide mejorar una oferta: valídalo o recházalo (${s.id})`, go: sel(s) });
       else if (m.faseSelector === "comparativa" && m.adjudicacionConfirmadaCliente) out.push({ label: `Validar la adjudicación elegida por el cliente (${s.id})`, go: sel(s) });
       else if (m.faseSelector === "adjudicado") out.push({ label: `Completar la fase de Proveedores y pasar al Contrato (${s.id})`, go: `${base}?sumId=${s.id}` });
     });
@@ -2474,6 +2486,105 @@
     if ((sum.faseActual ?? 0) >= PHASES.length - 1) return 4;
     return DEMO_ORDER_STATE[sum.id] ?? 0;
   }
+  /* ---------- F1 · Acta de recepción (Finalización) ----------
+     SOFEIN la genera cuando el pedido está entregado; el cliente la valida. El certificado necesita
+     el acta validada. El proveedor la ve (en Finalización solo ve el acta). */
+  const FINAL_PHASE = PHASES.length - 1;
+  const ORDER_IDX = { entregado: 4, acta: 5, certificado: 6 };
+  const isActaValidada = (exp, sum) => !!sum && ((sum.acta && sum.acta.estado === "validada") || sum.estado === "finalizado" || (!!exp.finalizado && !sum.acta));
+  function generarActa(exp, sum) {
+    const n = SUMINISTROS.filter(x => x.expId === exp.id).indexOf(sum) + 1;
+    sum.acta = {
+      codigo: `ACTA-${exp.id.replace(/^SFN-\d{4}-/, "")}-${String(n).padStart(2, "0")}`,
+      estado: "emitida",
+      fecha: todayDocDate(),
+      unidades: sum.unidades || "",
+      fechaEntrega: sum.fechaEntrega || "",
+      validadaFecha: null,
+      observaciones: ""
+    };
+    const map = getSumDelivMap(exp, sum);
+    if (!map[FINAL_PHASE]) map[FINAL_PHASE] = [];
+    map[FINAL_PHASE] = map[FINAL_PHASE].filter(d => d.actaId || !/^Acta de (recepción|descarga)/i.test(d.name));
+    map[FINAL_PHASE].unshift({ name: `Acta de recepción ${sum.acta.codigo}`, reqDate: sum.acta.fecha, owner: "SOFEIN", uploadedBy: "SOFEIN", state: "review", format: "PDF", file: `${sum.acta.codigo}.pdf`, date: sum.acta.fecha, visibleTo: ["admin", "cliente", "proveedor", "destinatario"], notes: "Pendiente de validación del cliente", actaId: sum.acta.codigo, reenviado: true });
+    return sum.acta;
+  }
+
+  function renderActaHTML(exp, sum) {
+    const role = activeRole;
+    const a = sum.acta;
+    const delivered = getOrderStateIdx(sum) >= ORDER_IDX.entregado;
+    const validada = isActaValidada(exp, sum);
+    const ref = `data-exp-id="${exp.id}" data-sum-id="${sum.id}"`;
+    if (!a) {
+      if (validada) return "";
+      return `
+        <section class="acta-card is-empty">
+          <div class="acta-head">
+            <div><span class="reg-section-label">${icon("file", 13)} Acta de recepción · ${sum.id}</span>
+            <p>${role === "admin" ? (delivered ? "El pedido está entregado. Genera el acta para que el cliente la valide; el certificado la necesita." : "Se genera cuando el pedido esté marcado como «Entregado» en el estado del pedido.") : "SOFEIN emitirá el acta de recepción cuando el pedido esté entregado."}</p></div>
+            ${role === "admin" ? `<button class="admin-primary-button" type="button" data-acta-generate ${ref} ${delivered ? "" : "disabled title=\"Marca primero el pedido como Entregado\""}>${icon("file", 14)} Generar Acta de Recepción</button>` : `<span class="entity-status pending"><i></i>Pendiente de SOFEIN</span>`}
+          </div>
+        </section>`;
+    }
+    return `
+      <section class="acta-card ${a.estado === "validada" ? "is-ok" : ""}">
+        <div class="acta-head">
+          <div>
+            <span class="reg-section-label">${icon("file", 13)} Acta de recepción · ${escHTML(a.codigo)}</span>
+            <p>Emitida por SOFEIN el ${escHTML(a.fecha)} · ${escHTML(sum.id)} ${escHTML(sum.tipo)} · ${escHTML(a.unidades)} uds${a.fechaEntrega ? ` · entregado ${escHTML(a.fechaEntrega)}` : ""}</p>
+          </div>
+          ${a.estado === "validada"
+            ? `<span class="entity-status complete"><i></i>Validada por el cliente${a.validadaFecha ? ` · ${escHTML(a.validadaFecha)}` : ""}</span>`
+            : `<span class="entity-status review"><i></i>Acta de entrega pendiente</span>`}
+        </div>
+        ${a.observaciones ? `<p class="acta-obs">${icon("info", 12)} Observaciones del cliente: ${escHTML(a.observaciones)}</p>` : ""}
+        ${role === "cliente" && a.estado === "emitida" ? `
+          <label class="selector-note-box">
+            <span class="selector-note-label">Observaciones (opcional) ${renderVisibilityHint("SOFEIN")}</span>
+            <textarea class="create-exp-input" rows="2" maxlength="1000" id="actaObs-${sum.id}" placeholder="Ej: recibido completo; dos palés con embalaje dañado sin afectar al material" style="height:auto;padding:9px 12px;resize:vertical"></textarea>
+          </label>
+          <div class="acta-foot">
+            <label class="contract-sign-check"><input type="checkbox" id="actaCheck-${sum.id}"> Confirmo que he recibido el suministro conforme a lo indicado en el acta</label>
+            <button class="admin-primary-button" type="button" data-acta-validate ${ref}>${icon("check", 14)} Validar acta</button>
+          </div>` : ""}
+        ${role === "admin" && a.estado === "emitida" ? `<p class="acta-obs">${icon("alert", 12)} Esperando la validación del cliente. Sin el acta validada no se emite el certificado.</p>` : ""}
+      </section>`;
+  }
+
+  function bindActaEvents(root = document) {
+    root.querySelectorAll("[data-acta-generate]").forEach(btn => btn.addEventListener("click", () => {
+      if (activeRole !== "admin" || btn.disabled) return;
+      const exp = getActiveExpediente(btn.dataset.expId);
+      const sum = SUMINISTROS.find(s => s.id === btn.dataset.sumId);
+      if (!exp || !sum || sum.acta) return;
+      const a = generarActa(exp, sum);
+      addExpedienteCambioLog(exp, { tipo: "Acta de recepción", suministro: sum.id, fase: FINAL_PHASE, titulo: `SOFEIN emite el acta de recepción ${a.codigo}` });
+      pushAutoNotice({ exp, sumId: sum.id, roles: ["cliente"], categoria: "Acta de recepción", titulo: `Acta de entrega pendiente: ${sum.id} (${sum.tipo})`, descripcion: `SOFEIN ha emitido el acta ${a.codigo}. Revísala y valídala.`, accion: "Validar acta", tab: "deliverables" });
+      pushAutoNotice({ exp, sumId: sum.id, roles: ["proveedor"], categoria: "Acta de recepción", titulo: `Acta de recepción emitida: ${sum.id} (${sum.tipo})`, descripcion: `Acta ${a.codigo} pendiente de validación del cliente.`, accion: "Ver acta", tab: "deliverables" });
+      showToast(`✓ Acta ${a.codigo} emitida. El cliente ha recibido aviso para validarla.`);
+      renderApp();
+    }));
+    root.querySelectorAll("[data-acta-validate]").forEach(btn => btn.addEventListener("click", () => {
+      if (activeRole !== "cliente") return;
+      const exp = getActiveExpediente(btn.dataset.expId);
+      const sum = SUMINISTROS.find(s => s.id === btn.dataset.sumId);
+      if (!exp || !sum || !sum.acta || sum.acta.estado !== "emitida") return;
+      if (!document.getElementById(`actaCheck-${sum.id}`)?.checked) { showToast("Marca la casilla para confirmar la recepción."); return; }
+      const a = sum.acta;
+      a.estado = "validada";
+      a.validadaFecha = todayDocDate();
+      a.observaciones = (document.getElementById(`actaObs-${sum.id}`)?.value || "").trim();
+      sum.estadoPedido = Math.max(getOrderStateIdx(sum), ORDER_IDX.acta);
+      const doc = (getSumDelivMap(exp, sum)[FINAL_PHASE] || []).find(d => d.actaId === a.codigo);
+      if (doc) { doc.state = "complete"; doc.notes = a.observaciones ? `Validada con observaciones: ${a.observaciones}` : "Validada por el cliente"; }
+      addExpedienteCambioLog(exp, { tipo: "Acta de recepción", suministro: sum.id, fase: FINAL_PHASE, titulo: `El cliente valida el acta ${a.codigo}`, detalle: a.observaciones });
+      pushAutoNotice({ exp, sumId: sum.id, roles: ["admin", "proveedor"], categoria: "Acta de recepción", tagClass: "complete", titulo: `Acta ${a.codigo} validada por el cliente`, descripcion: a.observaciones || `${sum.id} (${sum.tipo}) recibido conforme. Ya se puede emitir el certificado.`, accion: "Ver acta", tab: "deliverables" });
+      showToast("✓ Acta validada. SOFEIN ya puede emitir el certificado.");
+      renderApp();
+    }));
+  }
+
   function renderOrderStatusBar(exp, sum, role) {
     if (!sum) return "";
     const cur = getOrderStateIdx(sum);
@@ -2502,7 +2613,10 @@
   function getExpVisualMeta(exp, role = "admin") {
     const preset = EXP_GENERIC_META[exp.id] || {};
     const isClosed = !!exp.cerrado;
-    const isCompleted = !isClosed && ((exp._page !== "estudio" && !!preset.isFinalizado) || !!exp.finalizado || exp.faseActual >= PHASES.length - 1);
+    // Finalizado cuando todos sus suministros han terminado (estar en Finalización no basta: falta acta y certificado)
+    const doneSums = exp._pageSums || SUMINISTROS.filter(s => s.expId === exp.id);
+    const allSumsDone = doneSums.length ? doneSums.every(s => s.estado === "finalizado" || s.estado === "cerrado") : true;
+    const isCompleted = !isClosed && ((exp._page !== "estudio" && !!preset.isFinalizado) || !!exp.finalizado || (exp.faseActual >= PHASES.length - 1 && allSumsDone));
     const hasPendingAction = !isClosed && !isCompleted && hasExpPendingActionForRole(exp, role);
 
     let kpiGroup = "activos";
@@ -2796,7 +2910,7 @@
           if (!e) return false;
           const m = ensureSuministroMatching(e, sum);
           const st = getQuoteEstado(m, SELECTOR_MY_PROVIDER_ID);
-          return st === "pendiente" || (m.cotizaciones[SELECTOR_MY_PROVIDER_ID] || {}).validacion === "devuelta";
+          return st === "pendiente" || (m.cotizaciones[SELECTOR_MY_PROVIDER_ID] || {}).validacion === "devuelta" || ((m.mejoras || {})[SELECTOR_MY_PROVIDER_ID] || {}).estado === "enviada";
         });
         const ctrPend = getProveedorContratos().filter(x => !x.c.firmas.proveedor);
         const ctrBanner = ctrPend.length ? `
@@ -3686,23 +3800,23 @@
             </select>
           </label>
           <label class="create-exp-label">
-            Volumen / Unidades
-            <input name="suministro_unidades_${idx}" class="create-exp-input" required placeholder="Ej: 14.500 unidades" />
-          </label>
-          <label class="create-exp-label">
-            ${directo ? "Precio del pedido" : "Presupuesto estimado"}
-            <input name="suministro_presupuesto_${idx}" class="create-exp-input" ${directo ? "required" : ""} placeholder="Ej: 120.000 €" />
-          </label>
-        </div>
-        <div class="create-exp-grid-3" style="margin-bottom:10px">
-          <label class="create-exp-label">
             Subtipo (subgrupo)
             <select name="suministro_subtipo_${idx}" class="create-exp-select" data-sum-subtipo>
               ${renderSubtipoOptions((getActiveProductos()[0] || {}).tipo || "")}
             </select>
           </label>
           <label class="create-exp-label">
-            ${directo ? "Fecha de entrega acordada" : `Fecha solicitada por el cliente <span class="create-exp-hint" title="Es la fecha en la que el cliente pide la mercancía en destino. La fecha real de entrega se acuerda después con el proveedor.">ⓘ</span>`}
+            Volumen / Unidades
+            <input name="suministro_unidades_${idx}" class="create-exp-input" required placeholder="Ej: 14.500 unidades" />
+          </label>
+        </div>
+        <div class="create-exp-grid-3" style="margin-bottom:10px">
+          <label class="create-exp-label">
+            ${directo ? "Precio del pedido" : "Presupuesto estimado"}
+            <input name="suministro_presupuesto_${idx}" class="create-exp-input" ${directo ? "required" : ""} placeholder="Ej: 120.000 €" />
+          </label>
+          <label class="create-exp-label">
+            ${directo ? "Fecha de entrega acordada" : `<span class="create-exp-label-row">Fecha solicitada por el cliente <button type="button" class="create-exp-hint" data-tip="Es la fecha en la que el cliente pide la mercancía en destino. La fecha real de entrega se acuerda después con el proveedor." aria-label="Qué es la fecha solicitada">ⓘ</button></span>`}
             <input type="date" name="suministro_fecha_${idx}" class="create-exp-input suministro-fecha-input" value="${defaultDate}" />
           </label>
           ${directo ? `
@@ -3760,13 +3874,73 @@
     };
   }
 
+  // Resumen de creación (punto 13): una línea por suministro (tipo, subtipo, cantidad y fecha)
+  function readCreateSumLines() {
+    return Array.from(document.querySelectorAll("#suministrosContainer .suministro-item")).map((r, i) => ({
+      n: i + 1,
+      tipo: r.querySelector("[data-sum-tipo]")?.value || "",
+      sub: r.querySelector("[data-sum-subtipo]")?.value || "",
+      unidades: (r.querySelector('[name^="suministro_unidades"]')?.value || "").trim(),
+      fecha: r.querySelector('[name^="suministro_fecha"]')?.value || "",
+      proveedor: r.querySelector("[data-sum-proveedor]")?.value || ""
+    }));
+  }
+  function renderCreateSumLinesHTML(lines, directo = false) {
+    if (!lines.length) return `<p class="reg-empty">Sin suministros.</p>`;
+    return `<ol class="create-sum-lines">${lines.map(l => `
+      <li><span class="create-sum-n">${l.n}</span>
+        <strong>${escHTML(l.tipo || "—")}${l.sub ? ` › ${escHTML(l.sub)}` : ""}</strong>
+        <span>${escHTML(l.unidades || "sin cantidad")}</span>
+        <span>${l.fecha ? `${directo ? "entrega" : "solicitada"} ${formatIsoDateEs(l.fecha)}` : "sin fecha"}</span>
+        ${directo ? `<span>${escHTML(l.proveedor || "sin proveedor")}</span>` : ""}
+      </li>`).join("")}</ol>`;
+  }
   function syncCreateExpSummary() {
-    const box = document.getElementById("createExpSummary");
+    const box = document.querySelector('#createExpSummary [data-summary="lines"]');
     if (!box) return;
-    const t = readCreateExpTotals();
-    box.querySelector('[data-summary="count"]').textContent = t.count;
-    box.querySelector('[data-summary="items"]').textContent = t.items.length ? t.items.join(" · ") : "-";
-    box.querySelector('[data-summary="first"]').textContent = t.first ? formatIsoDateEs(t.first) : "-";
+    box.innerHTML = renderCreateSumLinesHTML(readCreateSumLines(), createDirectMode);
+  }
+
+  // F6 · «Revisar y enviar»: resumen antes de crear o solicitar
+  function openCreateReviewModal(form, onConfirm) {
+    const modalWrap = document.getElementById("modalContainer");
+    if (!modalWrap) { onConfirm(); return; }
+    const fd = new FormData(form);
+    const directo = form.dataset.origen === "directo";
+    const isAdmin = activeRole === "admin";
+    const what = directo ? "expediente" : "estudio";
+    const proceso = isAdmin ? (fd.get("proceso") === "convencional" ? "CONVENCIONAL" : "NO CONVENCIONAL") : "";
+    const nAdj = form.querySelectorAll(".create-attach-list > *").length;
+    modalWrap.innerHTML = `
+      <div class="procurement-modal-backdrop" id="reviewCreateBackdrop">
+        <div class="procurement-modal" style="width:min(640px,100%)">
+          <div class="procurement-modal-head">
+            <div><h3>Revisar y ${isAdmin ? "crear" : "enviar"} ${what === "estudio" && !isAdmin ? "la solicitud" : `el ${what}`}</h3></div>
+            <button type="button" id="closeReviewCreateBtn" aria-label="Cerrar">×</button>
+          </div>
+          <div class="procurement-modal-body" style="gap:12px">
+            <dl class="contract-dl create-review-dl">
+              <div><dt>Título</dt><dd>${escHTML((fd.get("titulo") || "").trim() || "—")}</dd></div>
+              <div><dt>Cliente</dt><dd>${escHTML((fd.get("cliente") || "").trim() || "—")}</dd></div>
+              ${isAdmin ? `<div><dt>Destino</dt><dd>${escHTML((fd.get("destinatarioFinal") || "").trim() || "—")}</dd></div>
+              <div><dt>Proceso</dt><dd>${proceso}</dd></div>` : ""}
+              ${nAdj ? `<div><dt>Adjuntos</dt><dd>${nAdj}</dd></div>` : ""}
+            </dl>
+            <span class="reg-section-label">Suministros</span>
+            ${renderCreateSumLinesHTML(readCreateSumLines(), directo)}
+            <p class="create-review-note">${isAdmin ? `Al crearlo, el cliente recibirá un aviso para confirmar que los datos son correctos.` : "SOFEIN revisará la solicitud y te avisará cuando la valide."}</p>
+          </div>
+          <div class="procurement-modal-footer">
+            <button class="admin-quiet-button" type="button" id="cancelReviewCreateBtn">Volver a editar</button>
+            <button class="admin-primary-button" type="button" id="confirmReviewCreateBtn">${icon("check", 14)} ${directo ? "Crear expediente" : isAdmin ? "Crear estudio" : "Enviar solicitud"}</button>
+          </div>
+        </div>
+      </div>`;
+    const close = () => { modalWrap.innerHTML = ""; };
+    document.getElementById("closeReviewCreateBtn")?.addEventListener("click", close);
+    document.getElementById("cancelReviewCreateBtn")?.addEventListener("click", close);
+    document.getElementById("reviewCreateBackdrop")?.addEventListener("click", e => { if (e.target.id === "reviewCreateBackdrop") close(); });
+    document.getElementById("confirmReviewCreateBtn")?.addEventListener("click", () => { close(); onConfirm(); });
   }
 
   function renderCreateExpedienteView(creatorRole, directo = false) {
@@ -3894,11 +4068,7 @@
         <!-- Resumen calculado a partir de los suministros -->
         <section class="create-exp-card create-exp-summary" id="createExpSummary">
           <div class="create-exp-card-head"><div><h3>${icon("activity", 18)} Resumen del ${directo ? "expediente" : "estudio"}</h3></div></div>
-          <div class="create-exp-summary-grid">
-            <div><span>Suministros</span><strong data-summary="count">1</strong></div>
-            <div class="is-wide"><span>Qué se suministra (grupo › subgrupo)</span><strong data-summary="items">-</strong></div>
-            <div><span>Fecha solicitada más próxima</span><strong data-summary="first">-</strong></div>
-          </div>
+          <div data-summary="lines"></div>
         </section>
 
         <!-- Acciones Finales -->
@@ -3907,7 +4077,7 @@
             ← ${directo ? "Expedientes" : "Estudios"}
           </button>
           <button class="admin-primary-button" type="submit" id="submitCreateExpBtn" style="padding:10px 22px;font-size:0.85rem">
-            ${icon("check", 16)} ${directo ? "Crear expediente" : isRoleAdmin ? "Crear estudio" : "Solicitar estudio"}
+            ${icon("check", 16)} Revisar y ${isRoleAdmin ? "crear" : "enviar"}
           </button>
         </div>
       </form>
@@ -4726,6 +4896,43 @@
     `;
   }
 
+  // «Solicitar mejora de oferta» (no convencional): el cliente la pide, SOFEIN la valida o rechaza y la envía al proveedor
+  const MEJORA_META = {
+    pendiente_sofein: { cls: "pending", label: "Pedida a SOFEIN" },
+    enviada: { cls: "review", label: "Enviada al proveedor" },
+    rechazada: { cls: "rejected", label: "Rechazada por SOFEIN" },
+    respondida: { cls: "complete", label: "Oferta mejorada" }
+  };
+  function renderMejoraCell(m, q, ref, { open, clienteEditable }) {
+    const mj = (m.mejoras || {})[q.proveedorId];
+    const pill = mj ? `<span class="entity-status ${MEJORA_META[mj.estado].cls}"><i></i>${MEJORA_META[mj.estado].label}</span>` : "";
+    const msg = mj ? `<small class="mejora-msg">«${escHTML(mj.mensaje)}»${mj.motivoRechazo ? `<br>SOFEIN: ${escHTML(mj.motivoRechazo)}` : ""}</small>` : "";
+    if (activeRole === "cliente") {
+      if (mj && mj.estado !== "rechazada" && mj.estado !== "respondida") return `${pill}${msg}`;
+      if (!clienteEditable) return mj ? `${pill}${msg}` : `<span class="selector-note-empty">—</span>`;
+      return `${mj ? `${pill}${msg}` : ""}
+        <details class="selector-quote-return mejora-details">
+          <summary class="admin-quiet-button">${icon("refresh", 12)} Solicitar mejora de oferta</summary>
+          <div class="selector-quote-return-form">
+            <input class="create-exp-input" data-mejora-msg="${q.proveedorId}" placeholder="¿Qué debería mejorar? Ej: plazo o precio" />
+            <button class="admin-primary-button" type="button" data-mejora-send="${q.proveedorId}" ${ref}>Enviar a SOFEIN</button>
+          </div>
+        </details>`;
+    }
+    if (!mj) return `<span class="selector-note-empty">—</span>`;
+    return `${pill}${msg}${mj.estado === "pendiente_sofein" && open ? `
+      <div class="mejora-actions">
+        <button class="admin-primary-button" type="button" data-mejora-forward="${q.proveedorId}" ${ref}>${icon("check", 12)} Enviar al proveedor</button>
+        <details class="selector-quote-return">
+          <summary class="admin-quiet-button">${icon("x", 12)} Rechazar</summary>
+          <div class="selector-quote-return-form">
+            <input class="create-exp-input" data-mejora-reject-msg="${q.proveedorId}" placeholder="Motivo para el cliente" />
+            <button class="admin-primary-button" type="button" data-mejora-reject="${q.proveedorId}" ${ref}>Enviar</button>
+          </div>
+        </details>
+      </div>` : ""}`;
+  }
+
   function renderSelectorProveedoresView(expId = "SFN-2026-K9M2") {
     const exp = getActiveExpediente(expId);
     const sum = getSelectorSuministro(exp);
@@ -4785,6 +4992,15 @@
                   <strong>SOFEIN te ha devuelto la oferta para que la revises</strong>
                   <p>${escHTML(q.motivoDevolucion || "")}</p>
                   <small>Corrígela abajo y vuelve a enviarla.</small>
+                </div>
+              </div>` : ""}
+            ${matching.mejoras && matching.mejoras[SELECTOR_MY_PROVIDER_ID] && matching.mejoras[SELECTOR_MY_PROVIDER_ID].estado === "enviada" ? `
+              <div class="provider-request-banner is-returned">
+                ${icon("refresh", 18)}
+                <div>
+                  <strong>SOFEIN te pide mejorar la oferta</strong>
+                  <p>${escHTML(matching.mejoras[SELECTOR_MY_PROVIDER_ID].mensaje)}</p>
+                  <small>Actualiza tu oferta abajo y vuelve a enviarla.</small>
                 </div>
               </div>` : ""}
             ${estado === "pendiente" ? `
@@ -5013,7 +5229,7 @@
                   </div>
                   ${estado !== "pendiente" && q.validacion ? `
                     <div class="selector-quote-validation is-${q.validacion}">
-                      ${q.validacion === "validada" ? `${icon("check", 13)} Oferta validada por SOFEIN` : `${icon("alert", 13)} Devuelta al proveedor: ${escHTML(q.motivoDevolucion || "")}`}
+                      ${q.validacion === "validada" ? `${icon("check", 13)} Oferta validada por SOFEIN` : `<span>${icon("alert", 13)} Devuelta al proveedor</span><em class="quote-return-comment">«${escHTML(q.motivoDevolucion || "")}»</em>`}
                     </div>` : ""}
                   ${estado !== "pendiente" && q.devolucionAtendida ? `<div class="selector-quote-validation is-updated">${icon("info", 13)} Oferta actualizada tras la devolución («${escHTML(q.devolucionAtendida)}»)</div>` : ""}
                   ${estado !== "pendiente" ? `
@@ -5096,6 +5312,7 @@
               ${row("Validez de la oferta", q => `<span class="${q.validezDias < QUOTE_MIN_VALIDEZ_DIAS ? "is-warning-text" : ""}">${q.validezDias} días naturales</span>`)}
               ${row("Cumplimientos", q => renderConformidadTags(q.conformidades))}
               ${row("Anotaciones / Condicionantes", q => q.anotaciones ? `<span class="selector-note-text">${escHTML(q.anotaciones)}</span>` : `<span class="selector-note-empty">—</span>`)}
+              ${(isRoleCliente || isRoleAdmin) && (open || Object.keys(matching.mejoras || {}).length) ? row("Mejora de oferta", q => renderMejoraCell(matching, q, ref, { open, clienteEditable })) : ""}
               ${isRoleCliente ? row("", q => `
                 <button class="admin-primary-button selector-choose-btn ${q.nombre === matching.proveedorAdjudicado ? "is-chosen" : ""}" type="button" data-select-winning-prv="${escHTML(q.nombre)}" ${ref} ${clienteEditable ? "" : "disabled"}>
                   ${q.nombre === matching.proveedorAdjudicado ? `${icon("check", 14)} Elegido` : "Elegir este proveedor"}
@@ -6285,6 +6502,7 @@
     ` : "";
 
     // 4b. Contrato en la fase 3 del Estudio: bloquea el paso a expediente hasta que firmen las partes
+    const actaAboveMenuHTML = (activeDossierPhase === FINAL_PHASE && !isStudyPage && !isDestinatario && currentSum && (currentSum.faseActual ?? 0) >= FINAL_PHASE) ? renderActaHTML(exp, currentSum) : "";
     const contractAboveMenuHTML = (activeDossierPhase === CONTRACT_PHASE && isStudyPage && !isDestinatario && currentSum) ? (
       getSumContratos(exp, currentSum).length
         ? renderSumContratosHTML(exp, currentSum)
@@ -6303,6 +6521,7 @@
         if (pIdx < firstPagePhase || pIdx > lastPagePhase) return; // solo las fases de la página
         const list = delivMap[pIdx] || [];
         list.forEach((delItem, sIdx) => {
+          if (isRoleProveedor && pIdx === FINAL_PHASE && !delItem.actaId) return; // F1: en Finalización el proveedor solo ve el acta
           if (canRoleSeeDeliverable(delItem, activeRole, exp)) {
             allExpDocs.push({ del: delItem, phaseIdx: pIdx, phaseName: pObj.name, slotIdx: sIdx });
           }
@@ -6311,6 +6530,7 @@
 
       const phaseVisibleDocs = [];
       rawPhaseDeliverables.forEach((delItem, sIdx) => {
+        if (isRoleProveedor && activeDossierPhase === FINAL_PHASE && !delItem.actaId) return;
         if (canRoleSeeDeliverable(delItem, activeRole, exp)) {
           phaseVisibleDocs.push({
             del: delItem,
@@ -6991,6 +7211,7 @@
         <!-- 5. Selector y Matching ENCIMA del menú (sólo visible en Fase 2: Proveedores) -->
         ${selectorAboveMenuHTML}
         ${contractAboveMenuHTML}
+        ${actaAboveMenuHTML}
 
         ${(isRoleCliente || isRoleProveedor) && activeDossierPhase === PHASES.length - 1 ? `
           <div class="passport-cta-bar ${v.isCompleted ? "is-ready" : ""}">
@@ -10074,6 +10295,21 @@
         <div class="cert-status-row">
           <span class="cert-status-pill${isClosed ? " is-final" : ""}">${isClosed ? "Certificado final" : isClosedExp ? "Expediente cerrado sin finalizar" : "Borrador: suministro en curso"}</span>
         </div>
+        ${(() => {
+          // F1: el acta de recepción va antes que el certificado (que la necesita)
+          const actas = certSums.filter(x => x.acta);
+          if (!actas.length) return "";
+          return `
+          <div class="cert-acta-list">
+            ${actas.map(x => `
+              <div class="cert-acta-row">
+                <span class="cert-doc-icon">${icon("file", 14)}</span>
+                <div class="cert-doc-main"><strong>Acta de recepción ${escHTML(x.acta.codigo)} · ${escHTML(x.id)} ${escHTML(x.tipo)}</strong>
+                <small>Emitida ${escHTML(x.acta.fecha)}${x.acta.estado === "validada" ? ` · validada por el cliente ${escHTML(x.acta.validadaFecha || "")}` : " · pendiente de validación del cliente"}</small></div>
+                <span class="entity-status ${x.acta.estado === "validada" ? "complete" : "review"}"><i></i>${x.acta.estado === "validada" ? "Validada" : "Pendiente"}</span>
+              </div>`).join("")}
+          </div>`;
+        })()}
 
         <!-- 1. Resumen del suministro -->
         <div class="passport-section-title">
@@ -10436,6 +10672,7 @@
     try {
     bindSugerenciasEvents();
     bindContratoEvents(document);
+    bindActaEvents(document);
     document.querySelectorAll("[data-proceso-select]").forEach(selEl => selEl.addEventListener("change", () => {
       const exp = getActiveExpediente(selEl.dataset.procesoSelect);
       if (!exp || activeRole !== "admin" || !canChangeProceso(exp)) return;
@@ -11052,6 +11289,11 @@
     if (createForm) {
       createForm.addEventListener("submit", e => {
         e.preventDefault();
+        if (createForm.dataset.reviewed !== "1") {
+          openCreateReviewModal(createForm, () => { createForm.dataset.reviewed = "1"; createForm.requestSubmit(); });
+          return;
+        }
+        createForm.dataset.reviewed = "";
         const form = new FormData(e.currentTarget);
         const titulo = (form.get("titulo") || "").trim();
         const cliente = (form.get("cliente") || "Infraestructuras del Norte, S.A.").trim();
@@ -12412,6 +12654,12 @@
         fechaEnvio: `${now.toLocaleDateString("es-ES", { day: "2-digit", month: "short" }).replace(/\./g, "")}, ${now.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`
       };
       const q = m.cotizaciones[SELECTOR_MY_PROVIDER_ID];
+      const mj = m.mejoras && m.mejoras[SELECTOR_MY_PROVIDER_ID];
+      if (mj && mj.estado === "enviada") {
+        mj.estado = "respondida";
+        q.validacion = prevQuote.validacion === "validada" ? "validada" : prevQuote.validacion;
+        pushAutoNotice({ exp: c.exp, sumId: c.sum?.id || null, roles: ["cliente"], categoria: "Cotización", tagClass: "complete", titulo: `${prv.nombre} ha mejorado su oferta (${c.sumLabel})`, descripcion: `${formatEuro(q.precioTotal)} · entrega ${formatIsoDateEs(q.fechaEntregaIso)}. Revísala en la comparativa.`, accion: "Ver comparativa", ruta: c.ruta });
+      }
       pushAutoNotice({
         exp: c.exp, sumId: c.sum?.id || null, roles: ["admin"],
         categoria: "Cotización",
@@ -12520,6 +12768,48 @@
       showToast(`✓ Adjudicación a ${m.proveedorAdjudicado} enviada a SOFEIN.`);
       renderApp();
     });
+
+    // Mejora de oferta: cliente → SOFEIN → proveedor
+    document.querySelectorAll("[data-mejora-send]").forEach(btn => btn.addEventListener("click", () => {
+      if (activeRole !== "cliente") return;
+      const c = selCtx(btn);
+      const pid = btn.dataset.mejoraSend;
+      const msg = (document.querySelector(`[data-mejora-msg="${pid}"]`)?.value || "").trim();
+      if (!msg) { showToast("⚠️ Escribe qué debería mejorar"); return; }
+      const q = c.matching.cotizaciones[pid];
+      c.matching.mejoras = { ...(c.matching.mejoras || {}), [pid]: { mensaje: msg, estado: "pendiente_sofein", fecha: todayDocDate() } };
+      pushAutoNotice({ exp: c.exp, sumId: c.sum?.id || null, roles: ["admin"], categoria: "Cotización", titulo: `El cliente pide mejorar la oferta de ${q ? q.nombre : pid} (${c.sumLabel})`, descripcion: msg, accion: "Revisar petición", ruta: c.ruta });
+      selLog(c, `El cliente pide mejorar la oferta de ${q ? q.nombre : pid}`, msg);
+      showToast("✓ Petición de mejora enviada a SOFEIN.");
+      renderApp();
+    }));
+    document.querySelectorAll("[data-mejora-forward]").forEach(btn => btn.addEventListener("click", () => {
+      if (activeRole !== "admin") return;
+      const c = selCtx(btn);
+      const pid = btn.dataset.mejoraForward;
+      const mj = (c.matching.mejoras || {})[pid];
+      if (!mj) return;
+      mj.estado = "enviada";
+      const q = c.matching.cotizaciones[pid];
+      if (pid === SELECTOR_MY_PROVIDER_ID) pushAutoNotice({ exp: c.exp, sumId: c.sum?.id || null, roles: ["proveedor"], categoria: "Cotización", titulo: `SOFEIN te pide mejorar tu oferta (${c.sumLabel})`, descripcion: mj.mensaje, accion: "Mejorar oferta", ruta: c.ruta });
+      pushAutoNotice({ exp: c.exp, sumId: c.sum?.id || null, roles: ["cliente"], categoria: "Cotización", titulo: `SOFEIN ha enviado tu petición de mejora a ${q ? q.nombre : pid}`, descripcion: mj.mensaje, accion: "Ver comparativa", ruta: c.ruta });
+      selLog(c, `SOFEIN envía al proveedor la petición de mejora (${q ? q.nombre : pid})`, mj.mensaje);
+      showToast("✓ Petición de mejora enviada al proveedor.");
+      renderApp();
+    }));
+    document.querySelectorAll("[data-mejora-reject]").forEach(btn => btn.addEventListener("click", () => {
+      if (activeRole !== "admin") return;
+      const c = selCtx(btn);
+      const pid = btn.dataset.mejoraReject;
+      const mj = (c.matching.mejoras || {})[pid];
+      if (!mj) return;
+      mj.estado = "rechazada";
+      mj.motivoRechazo = (document.querySelector(`[data-mejora-reject-msg="${pid}"]`)?.value || "").trim() || "No procede";
+      pushAutoNotice({ exp: c.exp, sumId: c.sum?.id || null, roles: ["cliente"], categoria: "Cotización", tagClass: "rejected", titulo: `SOFEIN no envía la petición de mejora (${c.sumLabel})`, descripcion: mj.motivoRechazo, accion: "Ver comparativa", ruta: c.ruta });
+      selLog(c, "SOFEIN rechaza la petición de mejora", mj.motivoRechazo);
+      showToast("✓ Petición rechazada. El cliente ha recibido el motivo.");
+      renderApp();
+    }));
 
     // SOFEIN valida la adjudicación: el suministro pasa a Gestión del pedido con el proveedor elegido
     document.getElementById("formalizePedidoBtn")?.addEventListener("click", e => {
@@ -12667,6 +12957,10 @@
           showToast("Sin contrato firmado por las partes el suministro no pasa a expediente.");
           return;
         }
+        if (currentIdx === FINAL_PHASE && currentSum && !isActaValidada(exp, currentSum) && !(currentSum.estado === "finalizado" || exp.finalizado)) {
+          showToast("El certificado necesita el acta de recepción validada por el cliente.");
+          return;
+        }
         const isAlreadyDone = currentIdx < activeEntityPhaseActual || !!exp.cerrado || (currentSum && currentSum.estado === "cerrado") || (currentIdx === PHASES.length - 1 && (exp.finalizado || (currentSum && currentSum.estado === "finalizado")));
         if (isAlreadyDone) {
           showToast("Esta fase ya está completada.");
@@ -12711,7 +13005,6 @@
                 { name: "Certificado de Ensayos de Calidad ENAC", reqDate: "Hoy", owner: "Proveedor", state: "pending", format: "PDF / Lab", file: null, date: "Pendiente", visibleTo: ["admin", "cliente", "proveedor", "destinatario"], notes: "Control de fabricación" }
               ],
               4: [
-                { name: "Acta de Recepción en Destino", reqDate: "Hoy", owner: "Cliente", state: "pending", format: "PDF", file: null, date: "Pendiente", visibleTo: ["admin", "cliente", "proveedor", "destinatario"], notes: "Descarga a pie de vía" },
                 { name: "Certificado SOFEIN", reqDate: "Hoy", owner: "SOFEIN", state: "pending", format: "Certificado", file: null, date: "Al cierre", visibleTo: ["admin", "cliente", "proveedor", "destinatario"], notes: "Trazabilidad consolidada" }
               ]
             };
@@ -12754,6 +13047,7 @@
           renderApp();
         } else {
           // Si está en la última fase (Finalización), marca finalizado
+          if (currentSum) currentSum.estadoPedido = ORDER_IDX.certificado;
           if (currentSum && expSuministros.length > 1) {
             currentSum.estado = "finalizado";
             currentSum.accionesPendientes = 0;

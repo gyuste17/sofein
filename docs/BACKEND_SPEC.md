@@ -346,6 +346,13 @@ Especificación: `docs/SPEC_ESTUDIO_EXPEDIENTE.md`. Hecho en el front (bloques 1
 
 - `expedientes.origen` enum `estudio` | `directo`. Solo SOFEIN crea uno directo («Nuevo expediente» en la página Expedientes): proceso, cliente, destino y, por suministro, proveedor adjudicado, precio del pedido y fecha de entrega acordada; adjuntos con el contrato o pedido firmado y la cotización. Nace en `pedido` con `expediente_num = 1`, sin página de Estudio, sin selector y sin filas en `contratos` (`suministros.contrato_externo = true`; el contrato va como documento). Pide la confirmación del cliente (`xp1`) y avisa al proveedor. RPC `crear_expediente_directo(payload)`. Front: `renderCreateExpedienteView(role, true)`, `exp.origen`, `sum.contratoExterno`.
 
+**Bloque 6a (v75): acta, mejora de oferta y revisión al crear** (SPEC §12–13)
+
+- **Acta de recepción** (F1), dentro de Finalización, no es una fase: tabla `actas` (`id`, `suministro_id` único, `codigo` `ACTA-XXXX-NN`, `estado` `emitida` | `validada`, `unidades`, `fecha_entrega`, `emitida_at`, `validada_at`, `validada_por`, `observaciones`). RPC `generar_acta(suministro_id)` (SOFEIN, en Finalización; sustituye los documentos genéricos «Acta de recepción/descarga» y crea el documento del acta visible para cliente y proveedor) y `validar_acta(acta_id, observaciones)` (cliente; exige la casilla «Declaro que he recibido…»). Al validar, `estado_pedido = acta_validada` y aviso a SOFEIN y proveedor. No se puede finalizar el suministro sin acta validada; al finalizar, `estado_pedido = certificado`. El pasaporte lista las actas. Front: `sum.acta`, `generarActa`, `renderActaHTML`, `isActaValidada`.
+- **Expediente completado:** solo cuando todos sus suministros están finalizados o cerrados (no basta con que uno llegue a Finalización). Front: `getExpVisualMeta`.
+- **Solicitar mejora de oferta** (no convencional, paso de selección): tabla `mejoras_oferta` (`seleccion_id`, `proveedor_id`, `mensaje`, `estado` `pendiente_sofein` · `enviada` · `rechazada` · `respondida`, `motivo_rechazo`, `created_at`). El cliente la pide por proveedor; SOFEIN la reenvía al proveedor o la rechaza con motivo; el proveedor actualiza su cotización (→ `respondida`). Avisos en cada paso. RPC `pedir_mejora`, `resolver_mejora(id, reenviar bool, motivo)`. Front: `m.mejoras[proveedorId]`, `renderMejoraCell`.
+- **Revisar y enviar** (F6): antes de crear un estudio, una solicitud o un expediente directo, el front muestra un resumen (datos generales y una línea por suministro) que hay que confirmar. Solo front; el servidor valida igual.
+
 
 ---
 

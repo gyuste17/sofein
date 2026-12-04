@@ -2,6 +2,15 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Bloque 6a: acta, mejora de oferta, revisar y enviar (v75)
+
+- Acta de recepción (F1) en Finalización: SOFEIN la genera, el cliente la valida con casilla y observaciones, el estado del pedido pasa a «Acta validada» y el pasaporte la lista. Sin acta validada no se finaliza. Demo: SUM-02 (H6T4) en Finalización.
+- El expediente solo cuenta como completado cuando todos sus suministros están finalizados.
+- «Solicitar mejora de oferta» en la comparativa (no convencional): cliente → SOFEIN reenvía o rechaza → el proveedor actualiza su oferta.
+- F6 «Revisar y crear/enviar» con resumen por suministro; F4 orden de campos; F5 ayuda a la derecha; F7 comentario de devolución a la derecha.
+
+**Pendiente (6b):** usuarios por organización (F2), avisos de visibilidad (F3), proveedor propio del cliente, comentarios por proveedor, columnas del directorio.
+
 ## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Bloque 5: expediente desde cero (v74)
 
 - «Nuevo expediente» (solo SOFEIN) en la página Expedientes → `#admin/expedientes/nuevo`. Mismo formulario que el estudio con proceso, proveedor adjudicado, precio del pedido y fecha acordada por suministro, y adjuntos del pedido. Crea `origen: "directo"` en Gestión del pedido, sin Estudio ni contratos en plataforma (`contratoExterno`), con el plan de fabricación como primer entregable, confirmación del cliente y aviso al proveedor. Etiqueta DESDE CERO para SOFEIN.
