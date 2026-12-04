@@ -287,3 +287,58 @@ Estado: v68 recuperada y publicada. **Nada de esto está hecho todavía**; es la
 **Orden propuesto:** F4 + F5 + F7 (rápidos, medio día) → F3 (revisión de visibilidad) → F1 (acta) → F6 → F2.
 
 **Para confirmar con Flor:** qué avisos cuentan como «facturación»; qué datos lleva el acta (¿modelo propio?); si el cliente puede rechazar el acta o solo añadir observaciones.
+
+---
+
+## 9. Contraste con el documento de Ángel Plaza (4 dic 2026)
+
+Fuente: Google Doc «Cambios de diseño PANTALLA - USUARIO - 02».
+
+**Coincide con lo decidido**
+- Separar Estudio (fases 1 y 2) y Expedientes (fases 3 y 4); un expediente puede llevar solo algunos suministros del Estudio.
+- Crear Estudio, pasar Estudio a Expediente o crear expediente desde cero (poco habitual).
+- Convencional = línea A (SOFEIN comercializa) y no convencional = línea B (SOFEIN solo gestiona). Se elige al crear el Estudio, o al crear el expediente desde cero.
+- En el convencional, SOFEIN cotiza a proveedores, aplica su margen y envía su oferta al cliente. Hay dos contratos: comercial cliente–SOFEIN y de fabricación SOFEIN–proveedor.
+- Certificado SOFEIN por suministro.
+
+**Difiere: hay que decidir**
+- D1. Dónde va el contrato. Ángel lo pone como «5. Contrato» dentro del selector de proveedores; nosotros, como fase 3 de la página Estudio. Es lo mismo con otro nombre.
+- D2. Firmas del contrato en B. Ángel pone las del cliente y el proveedor; teníamos abierto si SOFEIN firma.
+- D3. Paso a expediente. Ángel: el primer suministro formalizado abre el expediente y los siguientes se añaden al mismo. Nosotros: elegir un expediente abierto o uno nuevo.
+- D4. Cobro. Ángel: Estudio y expediente se cobran por separado, y se pueden vender solo estudios. Con Flor (1 dic): cobro por expediente con la comparativa incluida, y la cotización se cobra si el cliente no sigue.
+- D5. Códigos. Ángel: externo `SFN-2026-H6TW34` (6 caracteres), común a Estudio y expediente; interno `…-ST/XP-producto-cliente-proveedor`. Nosotros: `SFN-AAAA-XXXX` y un interno tipo `C07.2.031`. Si un Estudio da dos expedientes, hace falta un sufijo.
+- D6. Barra de avance. Ángel dice que refleja el estado del pedido, no las fases; la barra de la v68/v69 es por fases.
+- D7. Confirmación del cliente. Ángel propone la casilla «Declaro que he revisado…» y una marca para SOFEIN junto al código; hicimos el botón al final, como pidió Flor.
+- D8. Convencional. Ángel planteó dos estudios y dos expedientes en paralelo; nuestro diseño usa uno solo con visibilidad. Ángel también propone dos pasaportes, uno aguas arriba y otro aguas abajo.
+
+**Falta en nuestro diseño**
+- Contenido del contrato:
+  - Características del suministro, datos del acuerdo de pedido, adjuntos y cumplimientos elegidos.
+  - Firma de las dos partes, con un formato parecido al registro de incidencias.
+  - El pedido no avanza sin las firmas.
+- Fases del convencional:
+  - 1 Cotización a proveedores.
+  - 2 Selección por SOFEIN y margen.
+  - 3 Oferta al cliente, que la acepta o pide cambios.
+  - 4 Contrato comercial.
+  - 5 Contrato de fabricación.
+- Etiqueta CONVENCIONAL / NO CONVENCIONAL visible para SOFEIN en estudios y expedientes.
+- Expediente desde cero: indicar el proceso y los proveedores, y adjuntar pedido y contrato.
+- Expediente convencional:
+  - Registro de incidencias separado para cliente y proveedor.
+  - Avisos diferenciados.
+  - Documentos de una parte nunca visibles directamente para la otra.
+- «Solicitar mejora de oferta» del cliente en la Selección (B), validada por SOFEIN.
+- Contactos (nombre, apellidos, cargo, email, teléfono) y admin de la cuenta: un contacto o un perfil genérico.
+- Para el diseño del alta:
+  - Contratos marco con cláusulas según el proceso.
+  - Seguro de responsabilidad civil como requisito.
+  - Más acuerdos que firmar.
+- Del vídeo de Flor, sin hacer:
+  - «Solicitar incluir un proveedor propio».
+  - Comentarios de SOFEIN por proveedor.
+  - Indicaciones particulares por proveedor.
+  - Resumen sin presupuesto total.
+  - Filtrar pinchando en las cabeceras.
+  - Duda: cierre de un solo suministro.
+- Fase posterior: licitaciones, roles por empresa y Claude con acceso a la base de datos.
