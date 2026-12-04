@@ -2,6 +2,19 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Bloque 4: proceso convencional (v73)
+
+**Hecho**
+- Campo `exp.proceso` (CONVENCIONAL / NO CONVENCIONAL): radio en «Nuevo estudio» (SOFEIN), selector en el resumen del estudio mientras no se hayan pedido cotizaciones, etiqueta en tarjetas y ficha (solo SOFEIN).
+- Selector convencional en 3 pasos (`SELECTOR_STEPS_CONV`): SOFEIN pide cotización, valida, elige oferta y aplica margen (precio en vivo); el cliente acepta o pide cambios con comentario y SOFEIN envía otra versión (historial de versiones). Aceptada → «Validar y pasar a Contrato».
+- Contratos generalizados (`sum.contratos[]`): B un contrato cliente–proveedor; convencional comercial (cliente–SOFEIN, precio de venta) y luego fabricación (SOFEIN–proveedor, coste). SOFEIN firma los suyos. Pendientes por contrato.
+- Visibilidad: cliente y proveedor no se ven (tarjetas, ficha, selector, cotizaciones, suministros, certificado, contratos); el proveedor ve su coste y el cliente el precio de SOFEIN. Documentos de la otra parte solo si SOFEIN los reenvía. Registros de incidencias por parte (una firma los cierra). Registro de la selección solo para SOFEIN.
+- Datos de ejemplo: W4P7 convencional; estudio nuevo SFN-2026-R7C2 (Infraestructuras del Norte, SUM-13 Clips) con la oferta v1 enviada al cliente.
+- Probado con Playwright: recorrido completo convencional (cambios → v2 → aceptar → contratos → expediente), regresión del contrato B, 4 perfiles sin errores, sin desbordamiento a 375 px.
+
+**Pendiente**
+- Bloques 5 y 6. «Solicitar mejora de oferta» en el no convencional (bloque 6).
+
 ## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Estudios y Expedientes, bloques 1–3 (v70–v72)
 
 Especificación: `docs/SPEC_ESTUDIO_EXPEDIENTE.md`. Modelo: `docs/BACKEND_SPEC.md` 4.13. **Sin publicar en producción** (esperar el «publica» de Guillermo); revisión en un despliegue *preview* de Vercel de la rama.

@@ -10276,3 +10276,46 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .exp-confirm-check input { margin-top: 2px; flex-shrink: 0; }
 .exp-confirm-error { margin: 6px 0 0; font-size: 0.76rem; font-weight: 600; color: #dc2626; }
 .internal-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.7rem; overflow-wrap: anywhere; text-align: right; }
+/* Bloque 4 (v73): proceso convencional */
+.proceso-tag { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.04em; white-space: nowrap; color: var(--entity-muted); border: 1px solid var(--entity-line); background: transparent; }
+.proceso-tag.is-conv { color: #7c3aed; border-color: rgba(124, 58, 237, 0.35); background: rgba(124, 58, 237, 0.08); }
+[data-theme="dark"] .proceso-tag.is-conv { color: #c4b5fd; }
+.exp-v2-proceso-row { display: flex; width: fit-content; align-self: flex-start; justify-self: start; margin: -4px 0 6px; }
+.proceso-select { width: auto; flex: none; height: 24px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--entity-line); background: var(--entity-panel); color: var(--entity-text); font: inherit; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.03em; cursor: pointer; }
+.proceso-field { margin-top: 14px; }
+.proceso-radio-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.proceso-radio { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid var(--entity-line); border-radius: 10px; cursor: pointer; font-weight: 400; }
+.proceso-radio:has(input:checked) { border-color: var(--entity-accent); background: color-mix(in srgb, var(--entity-accent) 6%, transparent); }
+.proceso-radio input { margin-top: 3px; flex-shrink: 0; }
+.proceso-radio span { display: grid; gap: 2px; }
+.proceso-radio strong { font-size: 0.84rem; color: var(--entity-text); }
+.proceso-radio small { font-size: 0.74rem; color: var(--entity-muted); line-height: 1.35; }
+.conv-offer-form, .conv-offer-card { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--entity-line); border-radius: 12px; background: var(--entity-panel); }
+.conv-offer-form-head { display: grid; gap: 4px; margin-bottom: 10px; }
+.conv-offer-form-head strong { font-size: 0.9rem; color: var(--entity-text); }
+.conv-offer-form-head small { font-size: 0.76rem; color: var(--entity-muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.conv-offer-picks { display: grid; gap: 8px; }
+.conv-offer-pick { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; border: 1px solid var(--entity-line); border-radius: 10px; cursor: pointer; }
+.conv-offer-pick:has(input:checked) { border-color: var(--entity-accent); background: color-mix(in srgb, var(--entity-accent) 6%, transparent); }
+.conv-offer-pick input { margin-top: 3px; flex-shrink: 0; }
+.conv-offer-pick span { display: grid; gap: 2px; min-width: 0; }
+.conv-offer-pick strong { font-size: 0.84rem; color: var(--entity-text); }
+.conv-offer-pick small { font-size: 0.74rem; color: var(--entity-muted); overflow-wrap: anywhere; }
+.conv-offer-calc { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin-top: 12px; }
+.conv-offer-calc .create-exp-label { width: 170px; margin: 0; }
+.conv-offer-price { display: grid; gap: 2px; margin-right: auto; }
+.conv-offer-price span { font-size: 0.72rem; color: var(--entity-muted); }
+.conv-offer-price strong { font-size: 1.15rem; color: var(--entity-text); }
+.conv-offer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.conv-offer-head > div { display: grid; gap: 2px; }
+.conv-offer-head small { font-size: 0.74rem; color: var(--entity-muted); }
+.conv-offer-internal { border-top: 1px dashed var(--entity-line); padding-top: 8px; }
+.conv-offer-history { margin-top: 12px; display: grid; gap: 6px; }
+.conv-offer-history-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.78rem; color: var(--entity-text); padding: 6px 10px; border: 1px solid var(--entity-line); border-radius: 8px; }
+.conv-offer-history-row small { color: var(--entity-muted); flex-basis: 100%; }
+.doc-fwd-chip { display: block; width: fit-content; margin-top: 4px; padding: 1px 6px; border-radius: 999px; font-size: 0.62rem; font-weight: 650; color: var(--entity-muted); background: rgba(100, 116, 139, 0.12); white-space: nowrap; }
+.doc-fwd-chip.is-on { color: #15803d; background: rgba(34, 163, 90, 0.12); }
+@media (max-width: 760px) {
+  .proceso-radio-row { grid-template-columns: minmax(0, 1fr); }
+  .conv-offer-calc .create-exp-label { width: 100%; }
+}
