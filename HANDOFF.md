@@ -2,6 +2,14 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-04 · Claude · rama `claude/quick-wins-video` → `procurement` · Diseño Estudio / Expedientes (solo documentación) y v68–v69
+
+- **Especificación de desarrollo:** `docs/SPEC_ESTUDIO_EXPEDIENTE.md`. Es la fuente única para el rediseño: dos páginas (Estudios 1-3 con Contrato; Expedientes 1-2), procesos convencional/no convencional (A1, A2, B1, B2), contrato bloqueante, paso a expediente, cobro separado, códigos, confirmación con casilla, barra del estado del pedido, visibilidad del convencional y orden de desarrollo en 6 bloques.
+- Historial de decisiones en `docs/PLAN_CAMBIOS_VIDEO_FLOR.md`, secciones 7 a 9 (Flor 1 dic, reuniones 1 y 3 dic, documento de Ángel 4 dic).
+- **App:** v68 desplegada (1 dic, barra de fases + pendientes dentro de la caja). v69 (números dentro de la barra, nombre al pasar el ratón, clic que baja, pendientes en columnas) está en `procurement` **sin publicar**. La barra de v68/v69 se sustituirá por la barra del estado del pedido (spec, punto 10).
+- **Regla:** cambios en la app y despliegues solo con el OK explícito de Guillermo («publica»).
+- **Pendiente:** desarrollo en el hilo «Desarrollar Estudio y Expedientes»; diseño del alta de clientes y proveedores.
+
 ## 2026-11-30 · Claude · rama `claude/quick-wins-video` → `procurement` · Quick wins del vídeo de Flor (v64–v66)
 
 Plan completo: `docs/PLAN_CAMBIOS_VIDEO_FLOR.md` (y `.pdf`). Modelo de datos: `docs/BACKEND_SPEC.md` 4.12.
