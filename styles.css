@@ -10261,3 +10261,18 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
   .contract-grid, .contract-signers { grid-template-columns: minmax(0, 1fr); }
   .contract-dl > div { grid-template-columns: 110px minmax(0, 1fr); }
 }
+/* Bloque 3 (v72): códigos, confirmación del cliente y estado del pedido */
+.order-status-wrap { margin: 12px 0 16px; }
+.order-status-wrap .exp-phase-bar { margin: 6px 0 0; }
+.order-status-wrap .exp-v2-label b { color: var(--entity-text); }
+.order-status-bar .exp-phase-seg:not([data-order-state]) { cursor: default; }
+.confirm-mark { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 0.68rem; font-weight: 650; white-space: nowrap; }
+.confirm-mark.is-ok { color: #15803d; background: rgba(34, 163, 90, 0.12); }
+.confirm-mark.is-pending { color: #b45309; background: rgba(245, 158, 11, 0.14); }
+[data-theme="dark"] .confirm-mark.is-ok { color: #86efac; }
+[data-theme="dark"] .confirm-mark.is-pending { color: #fcd34d; }
+.exp-confirm-banner.is-top-confirm { align-items: center; flex-wrap: wrap; }
+.exp-confirm-check { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; font-size: 0.8rem; font-weight: 600; color: var(--entity-text); cursor: pointer; }
+.exp-confirm-check input { margin-top: 2px; flex-shrink: 0; }
+.exp-confirm-error { margin: 6px 0 0; font-size: 0.76rem; font-weight: 600; color: #dc2626; }
+.internal-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.7rem; overflow-wrap: anywhere; text-align: right; }

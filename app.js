@@ -1379,7 +1379,8 @@
   }
 
   function getActiveExpediente(id = "SFN-2026-H6T4") {
-    return EXPEDIENTES.find(e => e.id === id) || EXPEDIENTES[0];
+    const baseId = parseDossierCode(id).id; // admite el sufijo de expediente (SFN-2026-H6T4-2)
+    return EXPEDIENTES.find(e => e.id === baseId) || EXPEDIENTES[0];
   }
 
   /* ---------- Helper: Matching de Proveedores por Expediente (Apuntes 06) ---------- */
@@ -2171,16 +2172,55 @@
     if (!all.length) return (exp.faseActual ?? 0) >= EXP_FIRST_PHASE;
     return all.some(s => sumPageOf(s, exp) === "expediente");
   }
+  /* Códigos (SPEC §8). Externo común al Estudio y a sus expedientes; si un Estudio da más de un
+     expediente, el segundo y siguientes llevan sufijo (SFN-2026-H6T4-2). */
+  const xpNumOf = s => s.expedienteNum || 1;
+  const xpCode = (exp, n = 1) => (n > 1 ? `${exp.id}-${n}` : exp.id);
+  function parseDossierCode(code = "") {
+    const m = String(code).match(/^(SFN-\d{4}-[A-Z0-9]{4})-(\d+)$/);
+    return m ? { id: m[1], num: parseInt(m[2], 10) } : { id: code, num: 1 };
+  }
+  let activeXpNum = 1;
+
+  /* Confirmación del cliente (SPEC §9): por página, «estudio» o «xpN». Sin registro = confirmado (datos antiguos). */
+  const confirmKeyFor = (page, xpNum) => (page === "estudio" ? "estudio" : `xp${xpNum || 1}`);
+  function getClientConfirm(exp, key) {
+    if (!exp.confirmaciones) exp.confirmaciones = {};
+    if (key === "estudio" && exp.confirmacionCliente && !exp.confirmaciones.estudio) {
+      exp.confirmaciones.estudio = { estado: exp.confirmacionCliente, fecha: exp.confirmacionClienteFecha || null };
+    }
+    return exp.confirmaciones[key] || null;
+  }
+  const isConfirmPending = (exp, key) => (getClientConfirm(exp, key) || {}).estado === "pendiente";
+  function setClientConfirmPending(exp, key) {
+    getClientConfirm(exp, key);
+    exp.confirmaciones[key] = { estado: "pendiente", fecha: null };
+  }
+  // Código interno (solo SOFEIN), por suministro: código - ST/XP - producto - cliente - proveedor - estado (1-5)
+  function getInternalCode(exp, sum) {
+    const strip = v => String(v || "").replace(/-/g, "");
+    const prod = sum ? (CATALOGOS.productos.find(p => p.tipo === sum.tipo && (!p.subtipo || !sum.subtipo || p.subtipo === sum.subtipo)) || CATALOGOS.productos.find(p => p.tipo === sum.tipo)) : null;
+    const cli = DIRECTORIO_CLIENTES.find(c => exp.cliente && exp.cliente.includes(String(c.nombre).split(",")[0]));
+    const prvName = sum && sum.proveedor && sum.proveedor !== "Por determinar" ? sum.proveedor : "";
+    const prv = prvName ? DIRECTORIO_PROVEEDORES.find(p => p.nombre === prvName) : null;
+    const fase = Math.min((sum ? sum.faseActual : exp.faseActual) ?? 0, PHASES.length - 1);
+    const code = sum && phasePageOf(fase) === "expediente" ? xpCode(exp, xpNumOf(sum)) : exp.id;
+    return [code, phasePageOf(fase) === "expediente" ? "XP" : "ST", prod ? strip(prod.id) : "PRD00", cli ? strip(cli.id) : "CLI00", prv ? strip(prv.id) : "PRV00", fase + 1].join("-");
+  }
+
   // Vista de solo lectura del registro limitada a una página: fase, finalizado y cerrado de esa parte.
-  function getExpPageView(exp, page, role = null) {
+  // En Expedientes, xpNum elige el expediente (1 = sin sufijo).
+  function getExpPageView(exp, page, role = null, xpNum = null) {
     if (!exp || exp._page) return exp;
     const all = getExpAllSumsFor(exp, role);
-    const sums = all.filter(s => sumPageOf(s, exp) === page);
+    const sums = all.filter(s => sumPageOf(s, exp) === page && (page !== "expediente" || !xpNum || xpNumOf(s) === xpNum));
     const isOpen = s => s.estado !== "cerrado" && s.estado !== "finalizado";
     // Igual que antes de partir la página: la tarjeta enseña la fase más avanzada de los suministros abiertos
     const minFase = list => Math.max(...list.map(s => s.faseActual ?? 0));
     const view = Object.create(exp);
     view._page = page;
+    view._xpNum = page === "expediente" ? (xpNum || 1) : null;
+    view._code = page === "expediente" ? xpCode(exp, xpNum || 1) : exp.id;
     // El Estudio enseña todos sus suministros (los ya contratados quedan consultables, marcados «En expediente»)
     view._pageSums = page === "estudio" ? all : sums;
     if (page === "estudio") {
@@ -2204,7 +2244,13 @@
     return view;
   }
   function getPageExpedientesForRole(role, page) {
-    return getExpedientesForRole(role).filter(e => expHasPage(e, page, role)).map(e => getExpPageView(e, page, role));
+    const list = getExpedientesForRole(role).filter(e => expHasPage(e, page, role));
+    if (page !== "expediente") return list.map(e => getExpPageView(e, page, role));
+    // Un registro puede dar varios expedientes (sufijo -2, -3…): una tarjeta por expediente
+    return list.flatMap(e => {
+      const nums = [...new Set(getExpAllSumsFor(e, role).filter(s => sumPageOf(s, e) === "expediente").map(xpNumOf))].sort((a, b) => a - b);
+      return (nums.length ? nums : [1]).map(n => getExpPageView(e, page, role, n));
+    });
   }
   // Página en la que se abre un registro: la pedida si tiene contenido en ella; si no, la otra.
   function resolveDossierPage(exp, requested, sumId, role = activeRole) {
@@ -2251,15 +2297,17 @@
     const page = exp._page || null;
     const inStudy = page !== "expediente";
     const inExp = page !== "estudio";
-    const base = `#${role}/${pageSection(page || "expediente")}/${exp.id}`;
-    const sums = SUMINISTROS.filter(s => s.expId === exp.id && (!page || sumPageOf(s, exp) === page));
+    const base = `#${role}/${pageSection(page || "expediente")}/${exp._code || exp.id}`;
+    const sums = SUMINISTROS.filter(s => s.expId === exp.id && (!page || sumPageOf(s, exp) === page) && (page !== "expediente" || !exp._xpNum || xpNumOf(s) === exp._xpNum));
     const regs = inExp ? (exp.incidencias || []) : [];
-    const confirmHere = !page || (page === "expediente") === expHasPage(exp, "expediente");
+    const confirmPending = page
+      ? isConfirmPending(exp, confirmKeyFor(page, exp._xpNum))
+      : Object.keys(exp.confirmaciones || {}).some(k => isConfirmPending(exp, k)) || exp.confirmacionCliente === "pendiente";
     const sel = s => `#${role}/selector/${exp.id}?sum=${s.id}`;
     const docsOf = owner => getReachedDeliverables(exp).filter(d => d.owner === owner);
     const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
     if (role === "cliente") {
-      if (exp.confirmacionCliente === "pendiente" && confirmHere) out.push({ label: "Confirmar el expediente que ha creado SOFEIN", go: base });
+      if (confirmPending) out.push({ label: `Confirmar el ${page === "estudio" ? "estudio" : "expediente"} que ha creado SOFEIN`, go: base });
       regs.filter(i => !i.adendaId && !i.firmaCliente && i.firmaSofein)
         .forEach(i => out.push({ label: `Firmar el registro ${i.id}`, go: `${base}?tab=incidents` }));
       const docs = docsOf("Cliente").filter(d => d.state !== "complete");
@@ -2333,6 +2381,44 @@
           const label = `${p.num}. ${p.name}${idx === cur && closed ? " · cerrado aquí" : st === "is-current" ? " · en curso" : st === "is-done" ? " · completada" : ""}`;
           return `<button type="button" class="exp-phase-seg ${st}" data-phase-bar="${idx}" aria-label="${escHTML(label)}"><span>${p.num}</span><em class="exp-phase-tip">${escHTML(label)}</em></button>`;
         }).join("")}
+      </div>`;
+  }
+
+  /* Barra de avance en Expedientes (SPEC §10, criterio de Ángel): estado del pedido del suministro,
+     no las fases. Compacta, número dentro y nombre al pasar el ratón. SOFEIN la actualiza con un clic. */
+  const ORDER_STATES = [
+    { id: "pedido", name: "Pedido formalizado" },
+    { id: "fabricacion", name: "Fabricación" },
+    { id: "calidad", name: "Calidad e inspección" },
+    { id: "transporte", name: "Transporte" },
+    { id: "entregado", name: "Entregado" },
+    { id: "acta", name: "Acta validada" },
+    { id: "certificado", name: "Certificado" }
+  ];
+  const DEMO_ORDER_STATE = { "SUM-01": 1, "SUM-02": 2, "SUM-06": 3, "SUM-07": 1, "SUM-11": 1, "SUM-12": 1 };
+  function getOrderStateIdx(sum) {
+    if (!sum) return 0;
+    if (typeof sum.estadoPedido === "number") return sum.estadoPedido;
+    if (sum.estado === "finalizado") return ORDER_STATES.length - 1;
+    if ((sum.faseActual ?? 0) >= PHASES.length - 1) return 4;
+    return DEMO_ORDER_STATE[sum.id] ?? 0;
+  }
+  function renderOrderStatusBar(exp, sum, role) {
+    if (!sum) return "";
+    const cur = getOrderStateIdx(sum);
+    const closed = sum.estado === "cerrado" || !!exp.cerrado;
+    const done = sum.estado === "finalizado";
+    const canEdit = role === "admin" && !closed && !done;
+    return `
+      <div class="order-status-wrap">
+        <span class="exp-v2-label">Estado del pedido · ${escHTML(sum.id)} ${escHTML(sum.tipo)}: <b>${escHTML(ORDER_STATES[cur].name)}</b>${closed ? " · cerrado" : ""}</span>
+        <div class="exp-phase-bar order-status-bar ${closed ? "is-closed" : done ? "is-done" : ""}" role="group" aria-label="Estado del pedido: ${escHTML(ORDER_STATES[cur].name)}">
+          ${ORDER_STATES.map((st, idx) => {
+            const cls = done || idx < cur ? "is-done" : idx === cur ? (closed ? "is-closed" : "is-current") : "";
+            const label = `${idx + 1}. ${st.name}${idx === cur && !done ? (closed ? " · cerrado aquí" : " · actual") : cls === "is-done" ? " · hecho" : ""}${canEdit && idx !== cur ? " · clic para marcarlo" : ""}`;
+            return `<button type="button" class="exp-phase-seg ${cls}" ${canEdit ? `data-order-state="${idx}" data-sum-id="${sum.id}" data-exp-id="${exp.id}"` : ""} aria-label="${escHTML(label)}"><span>${idx + 1}</span><em class="exp-phase-tip">${escHTML(label)}</em></button>`;
+          }).join("")}
+        </div>
       </div>`;
   }
 
@@ -2415,7 +2501,7 @@
   function renderVisualExpCard(exp, role = "admin") {
     const v = getExpVisualMeta(exp, role);
     const page = exp._page || "expediente";
-    const goTarget = `#${role}/${pageSection(page)}/${exp.id}`;
+    const goTarget = `#${role}/${pageSection(page)}/${exp._code || exp.id}`;
     const pagePhaseIdx = exp._page ? PAGE_PHASES[exp._page] : PHASES.map((_, i) => i);
 
     // Suministros relevantes para el perfil y la página (proveedor: solo los adjudicados a él)
@@ -2463,7 +2549,7 @@
         <div class="exp-v2-top">
           <div class="exp-v2-identity">
             <i class="exp-v2-dot ${v.estadoDotClass}" title="${v.estadoLabel}" aria-label="${v.estadoLabel}"></i>
-            <span class="exp-v2-code">${exp.id}</span>
+            <span class="exp-v2-code">${exp._code || exp.id}</span>
           </div>
 
           <div class="exp-v2-phase-row phase-tone-${v.currentStep}" title="Fase ${v.currentStep} de ${v.totalPhases}: ${v.shortPhase}">
@@ -3265,7 +3351,7 @@
       const exp = getActiveExpediente(activeParam);
       trail.push({ label: sectionName, go: sectionHref });
       if (!exp) { trail.push({ label: activeParam }); return trail; }
-      trail.push({ label: exp.id, title: getExpVisualMeta(exp).tituloGenerico, jump: "dossierAnchorExp", code: true });
+      trail.push({ label: activeSection === "expedientes" ? xpCode(exp, activeXpNum) : exp.id, title: getExpVisualMeta(exp).tituloGenerico, jump: "dossierAnchorExp", code: true });
       const sum = activeDossierSuministroId ? SUMINISTROS.find(x => x.id === activeDossierSuministroId && x.expId === exp.id) : null;
       if (sum) trail.push({ label: `${sum.id} · ${sum.tipo}`, jump: "dossierAnchorSums" });
       const phase = PHASES[activeDossierPhase];
@@ -4059,7 +4145,13 @@
         { name: "Plan de fabricación y programa de ensayos", reqDate: "Hoy", owner: "Proveedor", state: "pending", format: "PDF", file: null, date: "Pendiente", visibleTo: ["admin", "cliente", "proveedor"], notes: "Primer entregable del pedido" }
       ];
     }
-    const code = sum.expedienteNum > 1 ? `${exp.id}-${sum.expedienteNum}` : exp.id;
+    const code = xpCode(exp, sum.expedienteNum);
+    const opensNew = !xpSums.some(x => xpNumOf(x) === sum.expedienteNum);
+    if (opensNew) {
+      // SOFEIN abre un expediente: el cliente lo confirma con la casilla (SPEC §9)
+      setClientConfirmPending(exp, `xp${sum.expedienteNum}`);
+      pushAutoNotice({ exp, sumId: sum.id, roles: ["cliente"], categoria: "Nuevo Expediente", titulo: `Confirma el expediente ${code}`, descripcion: "SOFEIN ha abierto el expediente con los suministros contratados. Revísalo y confírmalo.", accion: "Confirmar expediente", tab: "deliverables" });
+    }
     addExpedienteCambioLog(exp, {
       tipo: "Paso a expediente", suministro: sum.id, fase: EXP_FIRST_PHASE,
       titulo: `${sum.id} pasa del Estudio al expediente ${code}${!xpSums.length ? " (se abre el expediente)" : mode === "nuevo" ? " (expediente nuevo)" : ""}`,
@@ -5143,7 +5235,7 @@
     if ((activeSection === "estudios" || activeSection === "expedientes") && activeParam) {
       const page = activeRole === "proveedor" || activeRole === "destinatario" ? "expediente" : activeDossierPage;
       if (page === "expediente") {
-        const onPage = list.filter(s => sumPageOf(s, exp) === "expediente");
+        const onPage = list.filter(s => sumPageOf(s, exp) === "expediente" && xpNumOf(s) === activeXpNum);
         if (onPage.length) list = onPage;
       }
     }
@@ -5498,6 +5590,18 @@
     const query = (location.hash.split("?")[1] || "");
     const sumId = new URLSearchParams(query).get("sumId");
     const resolved = resolveDossierPage(exp, page, sumId);
+    // Expediente con sufijo: el del código pedido, o el del suministro del enlace
+    let xpNum = parseDossierCode(expId).num;
+    const linkSum = sumId ? SUMINISTROS.find(s => s.id === sumId && s.expId === exp.id) : null;
+    if (resolved === "expediente" && linkSum && sumPageOf(linkSum, exp) === "expediente") xpNum = xpNumOf(linkSum);
+    if (resolved === "expediente" && !SUMINISTROS.some(s => s.expId === exp.id && sumPageOf(s, exp) === "expediente" && xpNumOf(s) === xpNum)) xpNum = 1;
+    if (resolved !== "expediente") xpNum = 1;
+    if (xpNum !== activeXpNum) { activeXpNum = xpNum; lastOpenedExpId = null; }
+    const wantCode = resolved === "expediente" ? xpCode(exp, xpNum) : exp.id;
+    if (activeParam !== wantCode) {
+      try { history.replaceState(null, "", location.hash.replace(`/${activeParam}`, `/${wantCode}`)); } catch (e) { /* sin historial */ }
+      activeParam = wantCode;
+    }
     if (resolved !== page) {
       activeSection = pageSection(resolved);
       previousRouteKey = `${activeRole}/${activeSection}/${activeParam || ""}`;
@@ -5519,10 +5623,14 @@
     const firstPagePhase = pagePhaseIdx[0];
     const lastPagePhase = pagePhaseIdx[pagePhaseIdx.length - 1];
     const recordSums = SUMINISTROS.filter(s => s.expId === exp.id); // todos los del registro (estudio + expediente)
-    const onPage = s => isStudyPage || sumPageOf(s, exp) === "expediente";
+    const xpNum = isStudyPage ? null : activeXpNum;
+    const onPage = s => isStudyPage || (sumPageOf(s, exp) === "expediente" && xpNumOf(s) === xpNum);
     const allExpSuministros = recordSums.filter(onPage);
     const expSuministros = getRoleVisibleExpSuministros(exp, activeRole).filter(onPage);
-    const expView = getExpPageView(exp, page, activeRole === "proveedor" ? "proveedor" : null);
+    const expView = getExpPageView(exp, page, activeRole === "proveedor" ? "proveedor" : null, xpNum);
+    const dossierCode = expView._code || exp.id;
+    const confirmKey = confirmKeyFor(page, xpNum);
+    const confirmPendingHere = isConfirmPending(exp, confirmKey);
     const pageWord = isStudyPage ? "estudio" : "expediente";
     const cambiosLog = ensureExpedienteRegistroCambios(exp);
 
@@ -5624,7 +5732,7 @@
                       <i class="exp-v2-dot ${sDotClass}"></i>
                       <span class="sum-type-icon-badge" title="${s.tipo}">${icon(sumIconName, 13)}</span>
                       <span class="dossier-sum-code">${s.id}</span>
-                      ${isStudyPage && sumPageOf(s, exp) === "expediente" ? `<span class="sum-in-exp-pill" title="Contrato firmado: este suministro ya está en Expedientes">${icon("folder", 11)} En expediente</span>` : ""}
+                      ${isStudyPage && sumPageOf(s, exp) === "expediente" ? `<span class="sum-in-exp-pill" title="Contrato firmado: este suministro ya está en Expedientes">${icon("folder", 11)} En expediente${xpNumOf(s) > 1 ? ` ${xpCode(exp, xpNumOf(s))}` : ""}</span>` : ""}
                     </div>
                     <div style="display:inline-flex;align-items:center;gap:8px">
                       <div class="exp-v2-phase-row phase-tone-${sStep}" title="Fase ${sStep} de ${pagePhaseIdx.length}: ${sPhaseName}">
@@ -5657,6 +5765,10 @@
                       <span>Código de suministro</span>
                       <strong>${s.id}</strong>
                     </div>
+                    ${isRoleAdmin ? `<div class="dossier-sum-meta-row" title="Código interno (solo SOFEIN): código · ST/XP · producto · cliente · proveedor · estado 1-5">
+                      <span>Código interno</span>
+                      <strong class="internal-code">${escHTML(getInternalCode(exp, s))}</strong>
+                    </div>` : ""}
                     <div class="dossier-sum-meta-row">
                       <span>Unidades</span>
                       <strong>${s.unidades || "—"}</strong>
@@ -6312,7 +6424,7 @@
         ${stickyHTML}
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
           <div class="dossier-breadcrumb" style="margin-bottom:0">
-            <a href="#${activeRole}/${pageSection(page)}">← Volver a ${pageWord}s</a> / <span>${exp.id}</span>
+            <a href="#${activeRole}/${pageSection(page)}">← Volver a ${pageWord}s</a> / <span>${dossierCode}</span>
           </div>
           ${roleScopeNoticeHTML}
         </div>
@@ -6361,20 +6473,20 @@
           </div>
         ` : ""}
 
-        ${exp.confirmacionCliente === "pendiente" && (isRoleAdmin || isRoleCliente) ? `
-          <div class="exp-confirm-banner">
-            <div style="display:flex;align-items:center;gap:12px">
+        ${confirmPendingHere && isRoleCliente ? `
+          <div class="exp-confirm-banner is-top-confirm" id="dossierConfirmTop">
+            <div style="display:flex;align-items:flex-start;gap:12px;min-width:0">
               <span class="exp-confirm-banner-icon">${icon("check", 18)}</span>
-              <div>
-                <strong>${isRoleCliente ? "SOFEIN ha creado este expediente para ti" : "Pendiente de confirmación del cliente"}</strong>
-                <p>${isRoleCliente ? "Revisa los datos, los suministros y los documentos. El botón para confirmar está al final de la página." : `${escHTML(exp.cliente)} todavía no ha confirmado el expediente.`}</p>
+              <div style="min-width:0">
+                <strong>SOFEIN ha creado este ${pageWord} para ti</strong>
+                <p>Revisa los datos generales, cada suministro y los documentos. Si ves algún error, avisa a SOFEIN antes de confirmar.</p>
+                <label class="exp-confirm-check"><input type="checkbox" id="confirmExpCheck"> Declaro que he revisado todos los datos incluidos en este ${pageWord} y son correctos</label>
+                <p class="exp-confirm-error" id="confirmExpError" hidden>Debe revisar toda la información y confirmar que es correcta marcando la casilla.</p>
               </div>
             </div>
-            ${isRoleCliente ? `
-              <a class="admin-quiet-button" href="#dossierConfirmBottom" data-scroll-confirm style="white-space:nowrap">
-                ${icon("chevronDown", 14)} Ir a confirmar
-              </a>
-            ` : `<span class="dossier-chip">Esperando al cliente</span>`}
+            <button class="admin-primary-button" type="button" data-confirm-exp="${exp.id}" data-confirm-key="${confirmKey}" style="white-space:nowrap">
+              ${icon("check", 14)} Confirmar ${pageWord}
+            </button>
           </div>
         ` : ""}
 
@@ -6386,8 +6498,11 @@
                 <i class="exp-v2-dot ${v.estadoDotClass}"></i>
                 <span>${v.estadoLabel}</span>
               </span>
-              <span class="exp-v2-code">${exp.id}</span>
+              <span class="exp-v2-code">${dossierCode}</span>
               ${!isRoleProveedor && !isDestinatario ? `<span class="dossier-page-kicker">${isStudyPage ? "Estudio" : "Expediente"}</span>` : ""}
+              ${isRoleAdmin ? (confirmPendingHere
+                ? `<span class="confirm-mark is-pending" title="El cliente todavía no ha confirmado este ${pageWord}">${icon("alert", 12)} Pendiente de confirmar</span>`
+                : `<span class="confirm-mark is-ok" title="${(getClientConfirm(exp, confirmKey) || {}).fecha ? `Confirmado el ${escHTML(getClientConfirm(exp, confirmKey).fecha)}` : "Confirmado por el cliente"}">${icon("check", 12)} Confirmado</span>`) : ""}
             </div>
 
             <div class="dossier-exp-summary-actions">
@@ -6418,7 +6533,7 @@
             </div>
           </div>
 
-          ${renderExpPhaseBar(expView, v, activeRole)}
+          ${isStudyPage ? renderExpPhaseBar(expView, v, activeRole) : renderOrderStatusBar(exp, currentSum, activeRole)}
 
           <h2 class="dossier-exp-generic-title">${v.tituloGenerico}</h2>
 
@@ -6548,17 +6663,7 @@
         <!-- Contenido de la Sección -->
         ${tabContent}
 
-        ${exp.confirmacionCliente === "pendiente" && isRoleCliente ? `
-          <div class="exp-confirm-bottom" id="dossierConfirmBottom">
-            <div>
-              <strong>¿Está todo correcto?</strong>
-              <p>Confirma solo después de revisar los datos generales, cada suministro y los documentos. Si ves algún error, avisa a SOFEIN antes de confirmar.</p>
-            </div>
-            <button class="admin-primary-button" type="button" data-confirm-exp="${exp.id}" style="white-space:nowrap">
-              ${icon("check", 14)} Confirmar expediente
-            </button>
-          </div>
-        ` : ""}
+
       </div>
     `;
   }
@@ -10681,7 +10786,7 @@
         });
         if (isRoleAdmin) {
           // El cliente recibe el expediente y debe confirmar que está correcto
-          newExpediente.confirmacionCliente = "pendiente";
+          setClientConfirmPending(newExpediente, "estudio");
           pushAutoNotice({
             exp: newExpediente,
             roles: ["cliente"],
@@ -10731,6 +10836,20 @@
     document.querySelectorAll("[data-sign-incident-party]").forEach(btn => {
       btn.addEventListener("click", () => openSignIncidentModal(btn.dataset.expId, btn.dataset.incidentId, btn.dataset.signIncidentParty));
     });
+    document.querySelectorAll("[data-order-state]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        if (activeRole !== "admin") return;
+        const exp = getActiveExpediente(btn.dataset.expId);
+        const sum = SUMINISTROS.find(x => x.id === btn.dataset.sumId);
+        if (!exp || !sum) return;
+        const idx = Number(btn.dataset.orderState);
+        sum.estadoPedido = idx;
+        addExpedienteCambioLog(exp, { tipo: "Estado del pedido", suministro: sum.id, titulo: `${sum.id}: estado del pedido «${ORDER_STATES[idx].name}»` });
+        pushAutoNotice({ exp, sumId: sum.id, roles: ["cliente", "proveedor"], categoria: "Estado del pedido", tagClass: "complete", titulo: `${sum.id} (${sum.tipo}): ${ORDER_STATES[idx].name}`, descripcion: "SOFEIN ha actualizado el estado del pedido.", accion: "Ver expediente", tab: "deliverables" });
+        showToast(`✓ ${sum.id}: estado del pedido «${ORDER_STATES[idx].name}».`);
+        renderApp();
+      });
+    });
     document.querySelectorAll("[data-phase-bar]").forEach(btn => {
       btn.addEventListener("click", () => {
         activeDossierPhase = Number(btn.dataset.phaseBar);
@@ -10766,18 +10885,31 @@
         if (activeRole !== "cliente") return;
         const exp = getActiveExpediente(btn.dataset.confirmExp);
         if (!exp) return;
-        exp.confirmacionCliente = "confirmado";
+        // Casilla obligatoria (Ángel Plaza, 4 dic)
+        const check = document.getElementById("confirmExpCheck");
+        if (check && !check.checked) {
+          const err = document.getElementById("confirmExpError");
+          if (err) err.hidden = false;
+          showToast("Debe revisar toda la información y confirmar que es correcta marcando la casilla.");
+          return;
+        }
+        const key = btn.dataset.confirmKey || "estudio";
+        const what = key === "estudio" ? "estudio" : "expediente";
+        const code = key === "estudio" ? exp.id : xpCode(exp, parseInt(key.slice(2), 10) || 1);
+        getClientConfirm(exp, key);
+        exp.confirmaciones[key] = { estado: "confirmado", fecha: todayDocDate() };
+        if (key === "estudio") { exp.confirmacionCliente = "confirmado"; exp.confirmacionClienteFecha = todayDocDate(); }
         exp.confirmacionClienteFecha = todayDocDate();
-        addExpedienteCambioLog(exp, { tipo: "Confirmación del cliente", suministro: "Expediente", titulo: `${exp.cliente} confirma el expediente` });
+        addExpedienteCambioLog(exp, { tipo: "Confirmación del cliente", suministro: "Expediente", titulo: `${exp.cliente} confirma el ${what} ${code}` });
         // Aviso a SOFEIN (Flor, vídeo 24/11): que al volver a entrar sepa qué ha aceptado el cliente
         pushAutoNotice({
           exp, roles: ["admin"], categoria: "Confirmación del cliente", tagClass: "complete",
-          titulo: `El cliente ha aceptado el expediente ${exp.id}`,
+          titulo: `El cliente ha aceptado el ${what} ${code}`,
           descripcion: `${exp.cliente} ha revisado y confirmado los datos, suministros y documentos de «${exp.tituloGenerico || exp.id}».`,
           accion: "Ver expediente", tab: "deliverables"
         });
         exp.confirmacionAvisoPendienteAdmin = true;
-        showToast(`✓ Expediente ${exp.id} confirmado. SOFEIN recibe el aviso.`);
+        showToast(`✓ ${what === "estudio" ? "Estudio" : "Expediente"} ${code} confirmado. SOFEIN recibe el aviso.`);
         renderApp();
       });
     });
