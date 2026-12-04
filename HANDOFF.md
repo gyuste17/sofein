@@ -2,6 +2,25 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Estudios y Expedientes, bloques 1–3 (v70–v72)
+
+Especificación: `docs/SPEC_ESTUDIO_EXPEDIENTE.md`. Modelo: `docs/BACKEND_SPEC.md` 4.13. **Sin publicar en producción** (esperar el «publica» de Guillermo); revisión en un despliegue *preview* de Vercel de la rama.
+
+**Hecho**
+- Bloque 1 (v70): `PHASES` con 5 fases (Estudios 1 Alcance, 2 Proveedores, 3 Contrato; Expedientes 1 Gestión del pedido, 2 Finalización). Menú «Estudios»/«Expedientes» para SOFEIN y cliente; el proveedor solo Expedientes. Mismo registro y código para las dos páginas; la página de cada suministro sale de su fase (`sumPageOf`, `getExpPageView`, `renderDossierRoute`). El Estudio enseña también los suministros ya contratados («En expediente»). «Nuevo estudio» / «Solicitar estudio». Enlaces a la página equivocada se corrigen solos.
+- Bloque 2 (v71): contrato por suministro (`ensureSuministroContrato`, `renderContratoHTML`): características, acuerdo de pedido, adjuntos, cumplimientos y firmas de cliente y proveedor (SOFEIN gestor, no firma). El proveedor firma desde Cotizaciones (modal). Sin firmas no se pasa a expediente. «Enviar a expediente»: el primero abre, los siguientes al mismo por defecto o a uno nuevo. Demo: SUM-03 con el contrato pendiente.
+- Bloque 3 (v72): sufijo `-2` por expediente (`expedienteNum`, una tarjeta por expediente), código interno por suministro solo SOFEIN, confirmación del cliente arriba con casilla obligatoria y marca para SOFEIN (por página: `exp.confirmaciones`), barra del estado del pedido en Expedientes (`ORDER_STATES`, SOFEIN la cambia con un clic).
+- Probado con Playwright: 4 perfiles, 0 errores, sin `undefined`/`NaN`, sin desbordamiento a 375 px, flujos de contrato, sufijo y confirmación.
+
+**Pendiente**
+- Bloques 4 (convencional), 5 (expediente desde cero) y 6 (F1–F7 y punto 13).
+- «Cerrar expediente» en un expediente con sufijo cierra todo el registro; afinar si hace falta cerrar solo uno.
+- Estados 6 y 7 de la barra (acta, certificado) se enlazarán con el acta de recepción (F1).
+
+**Decisiones**
+- Estado propuesto del código interno = fase 1-5 (pendiente de confirmar con Guillermo).
+- El estudio con todos sus suministros contratados aparece en «Convertidos».
+
 ## 2026-12-04 · Claude · rama `claude/quick-wins-video` → `procurement` · Diseño Estudio / Expedientes (solo documentación) y v68–v69
 
 - **Especificación de desarrollo:** `docs/SPEC_ESTUDIO_EXPEDIENTE.md`. Es la fuente única para el rediseño: dos páginas (Estudios 1-3 con Contrato; Expedientes 1-2), procesos convencional/no convencional (A1, A2, B1, B2), contrato bloqueante, paso a expediente, cobro separado, códigos, confirmación con casilla, barra del estado del pedido, visibilidad del convencional y orden de desarrollo en 6 bloques.

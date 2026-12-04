@@ -317,6 +317,20 @@ Quick wins hechos en el front (plan completo: `docs/PLAN_CAMBIOS_VIDEO_FLOR.md`)
 - **Validación de ofertas una a una:** en `cotizaciones`, `validacion` (`pendiente` · `validada` · `devuelta`), `motivo_devolucion text`, `validada_at`, `validada_por`, y `devolucion_atendida text` cuando el proveedor reenvía. Solo las `validada` se muestran al cliente en la comparativa (RLS). Devolver genera aviso al proveedor.
 - **Acciones pendientes con motivo:** hoy se calculan en el front (`getExpPendingActions`). En backend conviene una vista o RPC `acciones_pendientes(expediente_id, rol)` que devuelva `{label, ruta}` con las mismas reglas.
 
+### 4.13 Estudios y Expedientes (v70–v72, 4 dic 2026)
+
+Especificación: `docs/SPEC_ESTUDIO_EXPEDIENTE.md`. Hecho en el front (bloques 1 a 3):
+
+- **Fases.** El enum `fase` pasa a 5 valores: `alcance`, `proveedores`, `contrato` (Estudio) y `pedido`, `finalizacion` (Expediente). Front: `PHASES` (índice 0-4, `page` y `num` por página), `CONTRACT_PHASE = 2`, `EXP_FIRST_PHASE = 3`. Los datos de ejemplo antiguos se desplazan al cargar (`migrateDemoDataToFivePhases`).
+- **Un registro, dos partes.** Se mantiene una fila por código SFN (hoy `expedientes`; en BBDD conviene renombrarla a `estudios` o a una tabla `registros` común). La página de cada suministro sale de su fase: `fase <= contrato` → Estudio; `fase >= pedido` → Expediente. Campo nuevo `suministros.expediente_num int default 1`: si un Estudio da más de un expediente, el código del segundo es `SFN-AAAA-XXXX-2`. Campo previsto `origen` (`estudio` | `directo`) para el bloque 5.
+- **Contratos.** Tabla `contratos`: `id`, `suministro_id`, `codigo` (`CTR-XXXX-NN`), `proceso` (`no_convencional` | `convencional`), `estado` (`borrador` · `pendiente_firmas` · `firmado`), `partes jsonb` (cliente y proveedor con nombre y CIF), `caracteristicas jsonb`, `acuerdo jsonb` (precio total y unitario, entrega acordada, condiciones de pago, garantía), `adjuntos text[]`, `cumplimientos text[]`, `generado_at`, `hash`. Tabla `contrato_firmas` (`contrato_id`, `parte` cliente | proveedor, `usuario_id`, `firmado_at`). En no convencional firman cliente y proveedor; SOFEIN no firma. Front: `sum.contrato`, `ensureSuministroContrato`, `renderContratoHTML`.
+  - RPC `enviar_contrato_a_firma(suministro_id)` (SOFEIN), `firmar_contrato(contrato_id)` (la parte, con casilla de lectura), `enviar_a_expediente(suministro_id, modo)` con `modo = mismo | nuevo`; falla si el contrato no está `firmado`. El primero abre el expediente.
+  - Avisos: contrato enviado a firma (cliente y proveedor), cada firma (SOFEIN), contrato firmado (SOFEIN), suministro entra en expediente (cliente y proveedor), expediente nuevo pendiente de confirmar (cliente).
+- **Código interno** (solo SOFEIN, por suministro): `código - ST|XP - producto - cliente - proveedor - estado`, con estado = fase 1-5. Se calcula; no hace falta guardarlo (vista para SOFEIN). Front: `getInternalCode`.
+- **Confirmación del cliente** por página: `confirmaciones` (`registro_id`, `clave` = `estudio` | `xpN`, `estado` pendiente | confirmado, `confirmado_at`, `usuario_id`). Se pide al crear el Estudio y al abrir cada expediente. La RPC exige la casilla «Declaro que he revisado…». Sustituye a `confirmacion_cliente`.
+- **Estado del pedido** (barra de Expedientes): `suministros.estado_pedido` enum `pedido_formalizado`, `fabricacion`, `calidad`, `transporte`, `entregado`, `acta_validada`, `certificado`. Lo actualiza SOFEIN y genera aviso a cliente y proveedor. Front: `ORDER_STATES`, `sum.estadoPedido`.
+- **Cobro** (SPEC §7): Estudio y expediente se cobran por separado; basta con `estudio_cobrado bool` y `expediente_cobrado bool` cuando se necesite. Sin facturación en la plataforma.
+
 ---
 
 ## 5. Estados y transiciones
