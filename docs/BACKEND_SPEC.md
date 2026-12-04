@@ -353,6 +353,15 @@ Especificación: `docs/SPEC_ESTUDIO_EXPEDIENTE.md`. Hecho en el front (bloques 1
 - **Solicitar mejora de oferta** (no convencional, paso de selección): tabla `mejoras_oferta` (`seleccion_id`, `proveedor_id`, `mensaje`, `estado` `pendiente_sofein` · `enviada` · `rechazada` · `respondida`, `motivo_rechazo`, `created_at`). El cliente la pide por proveedor; SOFEIN la reenvía al proveedor o la rechaza con motivo; el proveedor actualiza su cotización (→ `respondida`). Avisos en cada paso. RPC `pedir_mejora`, `resolver_mejora(id, reenviar bool, motivo)`. Front: `m.mejoras[proveedorId]`, `renderMejoraCell`.
 - **Revisar y enviar** (F6): antes de crear un estudio, una solicitud o un expediente directo, el front muestra un resumen (datos generales y una línea por suministro) que hay que confirmar. Solo front; el servidor valida igual.
 
+**Bloque 6b (v76): usuarios, visibilidad y selección** (SPEC §4, §12–13)
+
+- **Usuarios por organización** (F2): tabla `usuarios_organizacion` (`organizacion_id`, `auth_user_id`, `nombre`, `apellidos`, `cargo`, `email`, `telefono`, `avisos` enum `todos` · `facturacion` · `ninguno`, `es_admin bool`; exactamente un admin por organización, puede ser un perfil genérico). El admin de la cuenta (y SOFEIN) añade, edita, quita usuarios y cambia el admin; alta = invitación por email (Supabase Auth). El envío de avisos filtra por `avisos` (`facturacion` = pedido, acta y certificado). Front: `entity.usuarios`, `renderOrgUsuariosHTML`.
+- **Registro de actividad** por organización: tabla `actividad_organizacion` (`organizacion_id`, `usuario_id` o SOFEIN, `accion`, `registro_id` opcional, `created_at`). Solo lectura para SOFEIN (RLS admin). Front: `entity.actividad`, botón «Usuarios» del directorio.
+- **Comentarios por proveedor** (selección no convencional): `seleccion_candidatos.comentario_sofein` (lo ve el cliente) e `indicacion_particular` (solo ese proveedor y SOFEIN; se añade a su petición de cotización junto a las indicaciones generales). Front: `m.comentariosPorProveedor`, `m.indicacionesPorProveedor`.
+- **Proveedor propio**: tabla `proveedores_propuestos` (`seleccion_id`, `nombre`, `lugar`, `contacto`, `contacto_dato`, `estado` `pendiente` · `aceptado` · `descartado`, `motivo`, `proveedor_id`). El cliente la crea en la preselección; SOFEIN la acepta (alta mínima en `organizaciones` marcada `propuesto_por_cliente` y entra como candidato preseleccionado) o la descarta con motivo. Avisos en ambos sentidos.
+- **Visibilidad** (F3): cada caja de texto indica quién la leerá; al marcar cliente, proveedor o destinatario en la visibilidad de un documento o nota, el front avisa. Solo front.
+- **Directorio**: «Suministros activos» del proveedor (suministros adjudicados no finalizados) y «Expedientes activos» del cliente (con algún suministro en la página Expedientes sin finalizar); vistas o RPC de recuento para SOFEIN, columnas ordenables.
+
 
 ---
 

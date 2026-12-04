@@ -2,6 +2,15 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Bloque 6b: usuarios, visibilidad, proveedor propio (v76)
+
+- F2: «Usuarios y avisos» en el perfil de cliente y proveedor (varias personas, admin de la cuenta, avisos Todos / Solo facturación / Ninguno). SOFEIN lo gestiona desde el botón «Usuarios» del directorio, con el registro de actividad (solo SOFEIN).
+- F3: indicación «Lo verán: …» en las cajas de texto que faltaban y aviso al dar visibilidad a cliente, proveedor o destinatario.
+- Selección no convencional: comentario de SOFEIN por proveedor (lo ve el cliente), indicación particular por proveedor (solo ese proveedor) y «Solicitar incluir un proveedor propio» (SOFEIN lo incluye o lo descarta con motivo).
+- Directorio: columnas «Suministros activos» y «Expedientes activos» calculadas con los suministros.
+
+**Pendiente:** duda abierta de la SPEC: ¿cerrar un solo suministro? Publicar cuando Guillermo diga «publica».
+
 ## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Bloque 6a: acta, mejora de oferta, revisar y enviar (v75)
 
 - Acta de recepción (F1) en Finalización: SOFEIN la genera, el cliente la valida con casilla y observaciones, el estado del pedido pasa a «Acta validada» y el pasaporte la lista. Sin acta validada no se finaliza. Demo: SUM-02 (H6T4) en Finalización.

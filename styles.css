@@ -10353,3 +10353,50 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .selector-quote-return[open] .selector-quote-return-form { justify-content: flex-end; }
 .selector-quote-validation.is-devuelta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .quote-return-comment { margin-left: auto; font-style: normal; text-align: right; }
+
+/* Bloque 6b: notas por proveedor y proveedor propio */
+.selector-prv-note { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 0.75rem; color: var(--entity-muted); }
+.selector-prv-note > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; }
+.selector-prv-note textarea { height: auto; min-height: 52px; padding: 7px 10px; resize: vertical; font-size: 0.8rem; }
+.selector-prv-note.is-readonly { background: var(--entity-soft, #f4f6f8); border-radius: 8px; padding: 8px 10px; }
+.selector-prv-note.is-readonly p { margin: 0; color: var(--entity-text); font-size: 0.8rem; white-space: pre-wrap; }
+.propio-box { margin-top: 14px; border: 1px solid var(--entity-line, #e3e7eb); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; background: var(--entity-surface, #fff); }
+.propio-head { display: flex; flex-direction: column; gap: 2px; }
+.propio-head strong { display: flex; align-items: center; gap: 6px; font-size: 0.88rem; color: var(--entity-text); }
+.propio-head small { color: var(--entity-muted); font-size: 0.76rem; }
+.propio-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; border-top: 1px solid var(--entity-line, #e3e7eb); padding-top: 10px; }
+.propio-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.propio-main strong { font-size: 0.85rem; color: var(--entity-text); }
+.propio-main small { color: var(--entity-muted); font-size: 0.75rem; overflow-wrap: anywhere; }
+.propio-motivo { color: var(--entity-danger, #b42318) !important; }
+.propio-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.propio-actions input { width: 190px; max-width: 100%; height: 34px; }
+.propio-form summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; width: fit-content; }
+.propio-form summary::-webkit-details-marker { display: none; }
+.propio-form[open] { display: flex; flex-direction: column; gap: 10px; }
+.propio-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 10px; }
+.propio-form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 0.76rem; font-weight: 600; color: var(--entity-muted); }
+.doc-vis-warning { display: flex; align-items: center; gap: 6px; flex-basis: 100%; margin-top: 6px; font-size: 0.75rem; font-weight: 600; color: var(--entity-warning, #b54708); }
+.doc-vis-warning[hidden] { display: none; }
+
+/* F2 · Usuarios por organización */
+.org-users { display: flex; flex-direction: column; gap: 12px; }
+.org-users-table td, .org-users-table th { white-space: normal; vertical-align: middle; }
+.org-users-table td { font-size: 0.8rem; }
+.org-user-mail { overflow-wrap: anywhere; }
+.org-admin-chip { margin-left: 4px; font-size: 0.65rem; }
+.org-avisos-select { height: 32px; min-width: 140px; font-size: 0.78rem; }
+.org-user-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.org-user-actions .admin-quiet-button { height: 30px; padding: 0 8px; font-size: 0.74rem; }
+.org-users-foot { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; }
+.org-users-foot small { max-width: 560px; }
+.org-activity { border-top: 1px solid var(--entity-line, #e3e7eb); padding-top: 10px; }
+.org-activity strong { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.85rem; color: var(--entity-text); }
+.org-activity ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.org-activity li { font-size: 0.78rem; color: var(--entity-muted); display: flex; flex-wrap: wrap; gap: 6px; }
+.org-activity li span { min-width: 92px; color: var(--entity-faint, #98a2b3); }
+.org-activity li b { color: var(--entity-text); font-weight: 600; }
+.org-user-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.org-users-table { min-width: 760px; }
+.org-users-foot small { white-space: normal; display: block; }
+.org-user-mail { overflow-wrap: normal; word-break: normal; }

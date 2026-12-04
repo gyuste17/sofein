@@ -1736,7 +1736,7 @@
     cif: { id: "cif", label: "CIF", minWidth: "85px" },
     sede: { id: "sede", label: "Sede", minWidth: "95px" },
     suministros: { id: "suministros", label: "Suministros", minWidth: "125px" },
-    activos: { id: "activos", label: "Activos", minWidth: "85px" },
+    activos: { id: "activos", label: "Suministros activos", minWidth: "110px" },
     conformidades: { id: "conformidades", label: "Cumplimientos", minWidth: "140px" },
     contacto: { id: "contacto", label: "Contacto", minWidth: "155px" }
   };
@@ -1747,7 +1747,7 @@
     cif: { id: "cif", label: "CIF", minWidth: "85px" },
     sede: { id: "sede", label: "Sede", minWidth: "95px" },
     actividad: { id: "actividad", label: "Actividad", minWidth: "140px" },
-    activos: { id: "activos", label: "Activos", minWidth: "85px" },
+    activos: { id: "activos", label: "Expedientes activos", minWidth: "110px" },
     contacto: { id: "contacto", label: "Contacto", minWidth: "155px" }
   };
   const DEFAULT_DIR_CLI_COL_ORDER = ["nombre", "cif", "sede", "actividad", "activos", "contacto"];
@@ -1914,42 +1914,32 @@
     showToast(`✓ Exportados ${totalCount} registros a Excel (${filename})`);
   }
 
+  // Directorio (SPEC §13): «Suministros activos» del proveedor (adjudicados y no finalizados) y
+  // «Expedientes activos» del cliente (con algún suministro en la página Expedientes sin finalizar).
+  const nameBase = n => String(n || "").toLowerCase().split(",")[0].trim();
+  const sameEntity = (a, b) => { const x = nameBase(a), y = nameBase(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
+  const isSumActive = s => s.estado !== "finalizado" && s.estado !== "cerrado";
   function getProveedorActiveExpedientes(prvName) {
     if (!prvName) return [];
-    const query = prvName.toLowerCase().trim();
-    return EXPEDIENTES.filter(e => {
-      if (e.proveedor && (e.proveedor.toLowerCase().includes(query) || query.includes(e.proveedor.toLowerCase()))) return true;
-      if (e.matching && e.matching.proveedorAdjudicado && (e.matching.proveedorAdjudicado.toLowerCase().includes(query) || query.includes(e.matching.proveedorAdjudicado.toLowerCase()))) return true;
-      return false;
-    }).map(e => ({
-      id: e.id,
-      titulo: e.tituloGenerico || e.producto,
-      subtipo: e.subtipo || e.producto,
-      unidades: e.unidades || "",
-      fase: typeof e.faseActual === "number" ? e.faseActual : 0,
-      cliente: e.cliente || "Constructor",
-      presupuesto: e.presupuestoTotal || ""
-    }));
+    return SUMINISTROS.filter(s => isSumActive(s) && s.proveedor && s.proveedor !== "Por determinar" && sameEntity(s.proveedor, prvName))
+      .map(s => {
+        const e = EXPEDIENTES.find(x => x.id === s.expId) || {};
+        const fase = typeof s.faseActual === "number" ? s.faseActual : (e.faseActual || 0);
+        return { id: e.id || s.expId, sumId: s.id, titulo: s.titulo || s.subtipo || e.tituloGenerico || "", subtipo: s.subtipo || "", unidades: s.unidades || "", fase, cliente: e.cliente || "Constructor", page: phasePageOf(fase) };
+      });
   }
 
   function getClienteActiveExpedientes(cliName) {
     if (!cliName) return [];
-    const query = cliName.toLowerCase().trim();
-    const basePrv = query.split(",")[0].trim();
-    return EXPEDIENTES.filter(e => {
-      if (!e.cliente) return false;
-      const c = e.cliente.toLowerCase();
-      const baseExp = c.split(",")[0].trim();
-      return c.includes(query) || query.includes(c) || c.includes(basePrv) || baseExp.includes(basePrv);
-    }).map(e => ({
-      id: e.id,
-      titulo: e.tituloGenerico || e.producto,
-      subtipo: e.subtipo || e.producto,
-      unidades: e.unidades || "",
-      fase: typeof e.faseActual === "number" ? e.faseActual : 0,
-      proveedor: e.proveedor || (e.matching && e.matching.proveedorAdjudicado) || "En preselección",
-      presupuesto: e.presupuestoTotal || ""
-    }));
+    return EXPEDIENTES.filter(e => e.cliente && sameEntity(e.cliente, cliName) && !e.cerrado)
+      .map(e => {
+        const sums = SUMINISTROS.filter(s => s.expId === e.id);
+        const active = sums.filter(s => isSumActive(s) && sumPageOf(s, e) === "expediente");
+        if (!active.length) return null;
+        const fase = Math.min(...active.map(s => s.faseActual ?? e.faseActual ?? 0));
+        const prvs = [...new Set(active.map(s => s.proveedor).filter(x => x && x !== "Por determinar"))];
+        return { id: e.id, titulo: e.tituloGenerico || e.producto || "", subtipo: active.length + (active.length === 1 ? " suministro" : " suministros"), unidades: "", fase, proveedor: prvs.join(", ") || "Por determinar", page: "expediente" };
+      }).filter(Boolean);
   }
 
   function getDirectorioSortIcon(col, currentCol, currentDir) {
@@ -1972,22 +1962,22 @@
         </span>
         <div class="dir-hover-popover ${isUpward ? 'dir-popover-up' : ''}">
           <div class="dir-popover-head">
-            <strong>Suministros en expedientes en curso</strong>
+            <strong>Suministros activos</strong>
             <span class="dossier-chip">${activos.length} activos</span>
           </div>
           <div class="dir-popover-list">
             ${activos.map(exp => `
               <div class="dir-popover-item">
                 <div class="dir-popover-item-top">
-                  <span class="entity-code" style="font-size:0.72rem">${exp.id}</span>
+                  <span class="entity-code" style="font-size:0.72rem">${exp.sumId ? exp.id + " · " + exp.sumId : exp.id}</span>
                   <span class="entity-status-badge phase-${exp.fase}" style="font-size:0.65rem;padding:2px 6px">${SHORT_PHASE_NAMES[exp.fase] || ('Fase ' + exp.fase)}</span>
                 </div>
                 <div class="dir-popover-item-title">${exp.titulo}</div>
                 <div class="dir-popover-item-sub">${exp.unidades || exp.subtipo}</div>
                 <div class="dir-popover-item-footer">
                   <small style="color:var(--entity-muted)">Cliente: ${exp.cliente}</small>
-                  <a href="#admin/expedientes/${exp.id}" class="dir-link-action" data-go="#admin/expedientes/${exp.id}">
-                    Ver expediente ${icon("arrow", 11)}
+                  <a href="#admin/${exp.page === "estudio" ? "estudios" : "expedientes"}/${exp.id}?sumId=${exp.sumId}" class="dir-link-action" data-go="#admin/${exp.page === "estudio" ? "estudios" : "expedientes"}/${exp.id}?sumId=${exp.sumId}">
+                    ${exp.page === "estudio" ? "Ver estudio" : "Ver expediente"} ${icon("arrow", 11)}
                   </a>
                 </div>
               </div>
@@ -2011,7 +2001,7 @@
         </span>
         <div class="dir-hover-popover ${isUpward ? 'dir-popover-up' : ''}">
           <div class="dir-popover-head">
-            <strong>Expedientes en curso</strong>
+            <strong>Expedientes activos</strong>
             <span class="dossier-chip">${activos.length} activos</span>
           </div>
           <div class="dir-popover-list">
@@ -2434,6 +2424,7 @@
       const conv = isConvencional(exp);
       const of = conv ? getOfertaVigente(m) : null;
       if (!m || m.faseSelector === "preseleccion") out.push({ label: conv ? `Buscar proveedores y pedir cotización (${s.id})` : `Buscar y preseleccionar proveedores (${s.id})`, go: m ? sel(s) : base });
+      else if (m.faseSelector === "seleccion_cliente" && (m.proveedoresPropios || []).some(x => x.estado === "pendiente")) out.push({ label: `El cliente propone un proveedor propio: inclúyelo o descártalo (${s.id})`, go: sel(s) });
       else if (m.faseSelector === "peticion_cotizaciones") out.push({ label: conv ? `Validar ofertas y enviar la oferta de SOFEIN al cliente (${s.id})` : `Revisar y validar las ofertas recibidas (${s.id})`, go: sel(s) });
       else if (m.faseSelector === "oferta_cliente" && of && of.estado === "cambios") out.push({ label: `El cliente pide cambios en la oferta: preparar la versión ${of.v + 1} (${s.id})`, go: sel(s) });
       else if (m.faseSelector === "oferta_cliente" && of && of.estado === "aceptada") out.push({ label: `Oferta aceptada: validar y pasar a Contrato (${s.id})`, go: sel(s) });
@@ -3220,7 +3211,7 @@
               <input class="create-exp-input" name="titulo" maxlength="140" required placeholder="Ej: Aviso antes de que caduque un certificado" />
             </label>
             <label class="create-exp-label">
-              Descripción
+              <span>Descripción ${renderVisibilityHint("SOFEIN")}</span>
               <textarea class="create-exp-input" name="descripcion" rows="5" required placeholder="Describe la mejora que propones y por qué te ayudaría" style="height:auto;padding:10px 12px;resize:vertical"></textarea>
             </label>
             ${renderCreateAttachHTML("sugerencia", false, 5)}
@@ -4058,6 +4049,7 @@
                 <label><input type="checkbox" checked disabled /> SOFEIN</label>
                 <label><input type="checkbox" name="notasVisCliente" /> Cliente</label>
                 <label><input type="checkbox" name="notasVisProveedor" /> Proveedor</label>
+                <small class="doc-vis-warning" hidden></small>
               </div>
             ` : ""}
 
@@ -4713,7 +4705,7 @@
     `;
   }
 
-  function renderSelectorProviderCard(prv, sum, checkboxHTML) {
+  function renderSelectorProviderCard(prv, sum, checkboxHTML, extraHTML = "") {
     const cond = getProveedorCondiciones(prv, sum);
     return `
       <article class="selector-provider-card ${/checked/.test(checkboxHTML) ? "is-selected" : ""}">
@@ -4734,9 +4726,72 @@
             <strong>${escHTML(cond.condicionesPago)}</strong>
           </div>
         </div>
+        ${extraHTML}
         <div class="selector-card-foot">${checkboxHTML}</div>
       </article>
     `;
+  }
+
+  // Notas por proveedor (SPEC §4): comentario de SOFEIN que ve el cliente e indicación particular para ese proveedor
+  function renderPrvNotesHTML(prv, m, ref, { comentario = "off", indicacion = "off" } = {}) {
+    const com = (m.comentariosPorProveedor || {})[prv.id] || "";
+    const ind = (m.indicacionesPorProveedor || {})[prv.id] || "";
+    const box = (kind, field, value, label, vis, ph) => kind === "edit" ? `
+      <label class="selector-prv-note">
+        <span>${escHTML(label)} ${renderVisibilityHint(vis)}</span>
+        <textarea class="create-exp-input" rows="2" maxlength="600" data-prv-note="${field}" data-prv-id="${prv.id}" ${ref} placeholder="${escHTML(ph)}">${escHTML(value)}</textarea>
+      </label>` : (kind === "read" && value) ? `
+      <div class="selector-prv-note is-readonly">
+        <span>${icon("info", 12)} ${escHTML(label)}</span>
+        <p>${escHTML(value)}</p>
+      </div>` : "";
+    return box(comentario, "comentariosPorProveedor", com, comentario === "read" && activeRole === "cliente" ? "Comentario de SOFEIN" : "Comentario de SOFEIN para el cliente", "el cliente", "Ej: buena experiencia en obras de Adif; plazo algo mayor") +
+      box(indicacion, "indicacionesPorProveedor", ind, "Indicación particular para este proveedor", "solo este proveedor", "Ej: confirmar capacidad para el tramo 2");
+  }
+
+  // «Solicitar incluir un proveedor propio» (SPEC §4, no convencional): el cliente lo propone y SOFEIN lo estudia
+  const PROPIO_META = { pendiente: ["pending", "SOFEIN lo está estudiando"], aceptado: ["complete", "Incluido en la preselección"], descartado: ["rejected", "Descartado"] };
+  function renderProveedorPropioHTML(m, ref, { clienteEditable, adminEditable }) {
+    const list = m.proveedoresPropios || [];
+    if (!list.length && !clienteEditable) return "";
+    const rows = list.map(pp => {
+      const [cls, label] = PROPIO_META[pp.estado] || PROPIO_META.pendiente;
+      return `
+        <div class="propio-row">
+          <div class="propio-main">
+            <strong>${escHTML(pp.nombre)}</strong>
+            <small>${escHTML(pp.lugar)} · ${escHTML(pp.contacto)}${pp.contactoDato ? ` · ${escHTML(pp.contactoDato)}` : ""}</small>
+            ${pp.estado === "descartado" && pp.motivo ? `<small class="propio-motivo">Motivo: ${escHTML(pp.motivo)}</small>` : ""}
+          </div>
+          <div class="propio-actions">
+            <span class="entity-status ${cls}"><i></i>${label}</span>
+            ${adminEditable && pp.estado === "pendiente" ? `
+              <input class="create-exp-input" data-propio-motivo="${pp.id}" placeholder="Motivo si se descarta" />
+              <button type="button" class="admin-quiet-button" data-propio-reject="${pp.id}" ${ref}>Descartar</button>
+              <button type="button" class="admin-primary-button" data-propio-accept="${pp.id}" ${ref}>${icon("check", 13)} Incluir</button>` : ""}
+          </div>
+        </div>`;
+    }).join("");
+    return `
+      <section class="propio-box">
+        <div class="propio-head">
+          <strong>${icon("users", 14)} Proveedores propuestos por el cliente</strong>
+          ${clienteEditable ? `<small>¿Trabaja con un proveedor que no aparece? SOFEIN lo estudiará y, si cumple, lo incluirá en la preselección.</small>` : ""}
+        </div>
+        ${rows}
+        ${clienteEditable ? `
+          <details class="propio-form">
+            <summary class="admin-quiet-button">${icon("plus", 13)} Solicitar incluir un proveedor propio</summary>
+            <div class="propio-form-grid">
+              <label>Nombre de la empresa<input class="create-exp-input" data-propio-field="nombre" maxlength="120" /></label>
+              <label>Lugar<input class="create-exp-input" data-propio-field="lugar" maxlength="120" placeholder="Ciudad o provincia" /></label>
+              <label>Persona de contacto<input class="create-exp-input" data-propio-field="contacto" maxlength="120" /></label>
+              <label>Teléfono o email<input class="create-exp-input" data-propio-field="contactoDato" maxlength="120" /></label>
+            </div>
+            ${renderVisibilityHint("SOFEIN")}
+            <div style="display:flex;justify-content:flex-end"><button type="button" class="admin-primary-button" data-propio-send ${ref}>${icon("file", 13)} Enviar a SOFEIN</button></div>
+          </details>` : ""}
+      </section>`;
   }
 
   const selectorActionBar = (title, subtitle, actionHTML) => `
@@ -4985,6 +5040,11 @@
                 <span class="selector-note-label">${icon("info", 13)} Indicaciones de SOFEIN para esta cotización</span>
                 <p class="selector-note-text">${escHTML(matching.notasAdminProveedores)}</p>
               </section>` : ""}
+            ${(matching.indicacionesPorProveedor || {})[SELECTOR_MY_PROVIDER_ID] ? `
+              <section class="selector-note-box is-readonly" style="margin-bottom:14px">
+                <span class="selector-note-label">${icon("info", 13)} Indicación de SOFEIN solo para ti</span>
+                <p class="selector-note-text">${escHTML(matching.indicacionesPorProveedor[SELECTOR_MY_PROVIDER_ID])}</p>
+              </section>` : ""}
             ${q && q.validacion === "devuelta" ? `
               <div class="provider-request-banner is-returned">
                 ${icon("alert", 18)}
@@ -5126,7 +5186,7 @@
               <input type="checkbox" data-preselect-prv="${prv.id}" ${ref} ${pre.has(prv.id) ? "checked" : ""} ${editable ? "" : "disabled"} />
               <span>${conv ? "Pedir cotización" : "Incluir en la preselección"}</span>
             </label>
-          `)).join("")}
+          `, isRoleAdmin ? renderPrvNotesHTML(prv, matching, ref, { comentario: conv ? "off" : (editable ? "edit" : "read"), indicacion: conv ? (editable ? "edit" : "read") : "off" }) : "")).join("")}
         </div>
         ${conv ? renderSelNoteBox({ field: "notasAdminProveedores", ref, editable,
             label: "Indicaciones de SOFEIN para los proveedores",
@@ -5162,8 +5222,10 @@
                 <input type="checkbox" data-client-select-prv="${prv.id}" ${ref} ${sel.has(prv.id) ? "checked" : ""} ${clienteEditable || adminEditable ? "" : "disabled"} />
                 <span>${isRoleCliente ? "Pedir cotización" : "Incluir en la preselección"}</span>
               </label>
-            `)).join("")}
+            `, isRoleAdmin ? renderPrvNotesHTML(prv, matching, ref, { comentario: open ? "edit" : "read", indicacion: open ? "edit" : "read" })
+              : renderPrvNotesHTML(prv, matching, ref, { comentario: "read" }))).join("")}
           </div>
+          ${conv ? "" : renderProveedorPropioHTML(matching, ref, { clienteEditable, adminEditable })}
           ${renderSelNoteBox({ field: "comentariosClientePreseleccion", ref, editable: clienteEditable,
               hidden: isRoleAdmin && !matching.comentariosClientePreseleccion,
               label: isRoleCliente ? "¿Algún otro requisito que considere imprescindible a la hora de elegir proveedor?" : "Requisitos adicionales indicados por el cliente",
@@ -7346,7 +7408,7 @@
           <span class="survey-strip-icon">${icon("mail", 16)}</span>
           <div class="survey-strip-copy">
             <strong>${escHTML(pregunta)}</strong>
-            <small>Encuesta de satisfacción · disponible ${enc.diasRestantes === 1 ? "1 día más" : `${enc.diasRestantes} días más`}</small>
+            <small>Encuesta de satisfacción · disponible ${enc.diasRestantes === 1 ? "1 día más" : `${enc.diasRestantes} días más`} · ${renderVisibilityHint("SOFEIN")}</small>
           </div>
         </div>
         <div class="survey-strip-body">
@@ -9383,6 +9445,7 @@
                     <tr>
                       ${visiblePrvCols.map(colId => renderPrvCell(p, colId, idx, prvActiveList.length)).join("")}
                       <td style="text-align:right">
+                        <button class="admin-quiet-button" type="button" data-org-users-open data-org-type="proveedor" data-org-id="${p.id}" title="Usuarios y actividad">${icon("users", 13)} Usuarios</button>
                         <button class="admin-quiet-button" type="button" data-edit-dir="proveedor" data-id="${p.id}">
                           ${icon("edit", 13)} Editar
                         </button>
@@ -9446,6 +9509,7 @@
                     <tr>
                       ${visibleCliCols.map(colId => renderCliCell(c, colId, idx, cliActiveList.length)).join("")}
                       <td style="text-align:right">
+                        <button class="admin-quiet-button" type="button" data-org-users-open data-org-type="cliente" data-org-id="${c.id}" title="Usuarios y actividad">${icon("users", 13)} Usuarios</button>
                         <button class="admin-quiet-button" type="button" data-edit-dir="cliente" data-id="${c.id}">
                           ${icon("edit", 13)} Editar
                         </button>
@@ -9492,7 +9556,8 @@
                 ${renderEmailCell(p.email || p.contacto)}
                 ${getTelefonos(p).length ? renderTelefonosCell(getTelefonos(p)) : ''}
               </div>
-              <button class="admin-quiet-button" type="button" data-edit-dir="proveedor" data-id="${p.id}">
+              <button class="admin-quiet-button" type="button" data-org-users-open data-org-type="proveedor" data-org-id="${p.id}" title="Usuarios y actividad">${icon("users", 13)} Usuarios</button>
+                        <button class="admin-quiet-button" type="button" data-edit-dir="proveedor" data-id="${p.id}">
                 ${icon("edit", 13)} Editar
               </button>
             </footer>
@@ -9526,7 +9591,8 @@
                 ${renderEmailCell(c.email || c.contacto)}
                 ${getTelefonos(c).length ? renderTelefonosCell(getTelefonos(c)) : ''}
               </div>
-              <button class="admin-quiet-button" type="button" data-edit-dir="cliente" data-id="${c.id}">
+              <button class="admin-quiet-button" type="button" data-org-users-open data-org-type="cliente" data-org-id="${c.id}" title="Usuarios y actividad">${icon("users", 13)} Usuarios</button>
+                        <button class="admin-quiet-button" type="button" data-edit-dir="cliente" data-id="${c.id}">
                 ${icon("edit", 13)} Editar
               </button>
             </footer>
@@ -9787,6 +9853,209 @@
       </details>`;
   }
 
+  /* ---------- F2 · Usuarios por organización (SPEC §12) ----------
+     Varias personas por cliente y proveedor, una de ellas admin de la cuenta (o un perfil genérico),
+     avisos por usuario (Todos / Solo facturación / Ninguno) y registro de actividad que solo ve SOFEIN. */
+  const AVISOS_USUARIO = { todos: "Todos", facturacion: "Solo facturación", ninguno: "Ninguno" };
+  const orgList = type => type === "cliente" ? DIRECTORIO_CLIENTES : DIRECTORIO_PROVEEDORES;
+  const findOrg = (type, id) => orgList(type).find(e => e.id === id) || null;
+  function getOrgUsuarios(entity, type) {
+    if (!entity) return [];
+    if (!Array.isArray(entity.usuarios)) {
+      const contactName = entity.contacto && !/@/.test(entity.contacto) ? entity.contacto : "";
+      const seedName = { "CLI-01": "Amaia Ruiz Olabarria", "PRV-01": "Carlos Martín Vega" }[entity.id];
+      const [nombre, ...ap] = (seedName || contactName || "Responsable de cuenta").split(" ");
+      const tel = getTelefonos(entity)[0] || "";
+      entity.usuarios = [{ id: "U1", nombre, apellidos: ap.join(" "), cargo: type === "cliente" ? "Dirección de compras" : "Dirección comercial", email: entity.email || "", telefono: tel, avisos: "todos", admin: true }];
+      if (entity.id === "CLI-01") entity.usuarios.push(
+        { id: "U2", nombre: "Iker", apellidos: "Zubiri Etxeberria", cargo: "Jefe de obra", email: "i.zubiri@infranorte.es", telefono: "+34 688 204 117", avisos: "todos", admin: false },
+        { id: "U3", nombre: "Ane", apellidos: "Lasa Goikoetxea", cargo: "Administración y facturación", email: "facturacion@infranorte.es", telefono: "", avisos: "facturacion", admin: false });
+      if (entity.id === "PRV-01") entity.usuarios.push(
+        { id: "U2", nombre: "Lucía", apellidos: "Ferrer Soler", cargo: "Calidad", email: "calidad@iberrail.es", telefono: "+34 611 402 893", avisos: "todos", admin: false },
+        { id: "U3", nombre: "Pablo", apellidos: "Ortega Ruiz", cargo: "Logística", email: "logistica@iberrail.es", telefono: "", avisos: "ninguno", admin: false });
+    }
+    return entity.usuarios;
+  }
+  function getOrgActividad(entity, type) {
+    if (!entity) return [];
+    if (!Array.isArray(entity.actividad)) {
+      const us = getOrgUsuarios(entity, type);
+      const who = u => `${u.nombre} ${u.apellidos}`.trim();
+      entity.actividad = [{ fecha: "15 ene 2026", usuario: who(us[0]), accion: "Alta de la cuenta en la plataforma" }];
+      if (us[1]) entity.actividad.unshift({ fecha: "02 mar 2026", usuario: who(us[0]), accion: `Añade a ${who(us[1])} como usuario` });
+      if (entity.id === "CLI-01") entity.actividad.unshift(
+        { fecha: "Hace 2 días", usuario: who(us[1]), accion: "Sube el plan de obra en SFN-2026-H6T4" },
+        { fecha: "Ayer", usuario: who(us[0]), accion: "Confirma la preselección de proveedores en SFN-2026-R7C2" });
+      if (entity.id === "PRV-01") entity.actividad.unshift(
+        { fecha: "Hace 3 días", usuario: who(us[1]), accion: "Sube el informe de ensayos en SFN-2026-H6T4" },
+        { fecha: "Ayer", usuario: who(us[0]), accion: "Envía la cotización de SUM-08" });
+    }
+    return entity.actividad;
+  }
+  function logOrgActividad(entity, type, accion) {
+    const us = getOrgUsuarios(entity, type);
+    const adminU = us.find(u => u.admin) || us[0];
+    const usuario = activeRole === "admin" ? "SOFEIN" : `${adminU.nombre} ${adminU.apellidos}`.trim();
+    getOrgActividad(entity, type).unshift({ fecha: "Hoy, ahora", usuario, accion });
+  }
+
+  function renderOrgUsuariosHTML(entity, type, { canEdit = false, showActivity = false } = {}) {
+    const us = getOrgUsuarios(entity, type);
+    const ref = `data-org-type="${type}" data-org-id="${entity.id}"`;
+    const rows = us.map(u => `
+      <tr>
+        <td><strong>${escHTML(`${u.nombre} ${u.apellidos}`.trim())}</strong>${u.admin ? ` <span class="dossier-chip info org-admin-chip">Admin de la cuenta</span>` : ""}</td>
+        <td>${escHTML(u.cargo || "—")}</td>
+        <td class="org-user-mail">${escHTML(u.email || "—")}</td>
+        <td>${escHTML(u.telefono || "—")}</td>
+        <td>${canEdit ? `<select class="create-exp-select org-avisos-select" data-org-user-avisos="${u.id}" ${ref} aria-label="Avisos">
+            ${Object.entries(AVISOS_USUARIO).map(([k, v]) => `<option value="${k}" ${u.avisos === k ? "selected" : ""}>${v}</option>`).join("")}
+          </select>` : escHTML(AVISOS_USUARIO[u.avisos] || "Todos")}</td>
+        ${canEdit ? `<td class="org-user-actions">
+          <button type="button" class="admin-quiet-button" data-org-user-edit="${u.id}" ${ref}>${icon("edit", 12)} Editar</button>
+          ${u.admin ? "" : `<button type="button" class="admin-quiet-button" data-org-user-admin="${u.id}" ${ref} title="Pasa a ser el admin de la cuenta">Hacer admin</button>
+          <button type="button" class="admin-quiet-button" data-org-user-del="${u.id}" ${ref}>Quitar</button>`}
+        </td>` : ""}
+      </tr>`).join("");
+    const act = showActivity ? getOrgActividad(entity, type) : [];
+    return `
+      <div class="org-users">
+        <div class="b2b-dir-table-wrap">
+          <table class="b2b-dir-table org-users-table">
+            <thead><tr><th>Nombre</th><th>Cargo o departamento</th><th>Email</th><th>Teléfono</th><th>Avisos</th>${canEdit ? "<th></th>" : ""}</tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+        ${canEdit ? `<div class="org-users-foot">
+          <small class="create-exp-visibility">${icon("info", 11)} «Solo facturación»: recibe solo avisos de pedidos, actas y certificados. El admin de la cuenta puede ser una persona o un perfil genérico (p. ej. compras@empresa.es).</small>
+          <button type="button" class="admin-primary-button" data-org-user-add ${ref}>${icon("plus", 13)} Añadir usuario</button>
+        </div>` : ""}
+        ${showActivity ? `
+          <div class="org-activity">
+            <strong>${icon("activity", 13)} Registro de actividad <small class="create-exp-visibility">${icon("lock", 11)} Solo SOFEIN</small></strong>
+            <ul>${act.slice(0, 12).map(a => `<li><span>${escHTML(a.fecha)}</span><b>${escHTML(a.usuario)}</b> ${escHTML(a.accion)}</li>`).join("")}</ul>
+          </div>` : ""}
+      </div>`;
+  }
+
+  function renderOrgUsuariosCard(entity, type, key) {
+    const us = getOrgUsuarios(entity, type);
+    return `
+      <details class="b2b-profile-card is-collapsible" style="margin-top:18px;margin-bottom:18px" data-profile-collapse="${key}" ${profileCollapseState[key] !== false ? "open" : ""}>
+        <summary class="b2b-profile-section-head is-collapsible-summary">
+          <div>
+            <h3>${icon("users", 15)} Usuarios y avisos</h3>
+            <p>${us.length} ${us.length === 1 ? "persona" : "personas"} con acceso. Como admin de la cuenta puedes añadir usuarios y elegir qué avisos recibe cada uno.</p>
+          </div>
+          <div class="b2b-profile-summary-actions">
+            <span class="b2b-profile-chevron" title="Mostrar / ocultar sección">${icon("chevronDown", 16)}</span>
+          </div>
+        </summary>
+        <div class="b2b-profile-card-body">${renderOrgUsuariosHTML(entity, type, { canEdit: true })}</div>
+      </details>`;
+  }
+
+  // SOFEIN: usuarios y actividad de una organización desde el directorio
+  function openOrgUsersAdminModal(type, id) {
+    const entity = findOrg(type, id);
+    const modalWrap = document.getElementById("modalContainer");
+    if (!entity || !modalWrap) return;
+    modalWrap.innerHTML = `
+      <div class="procurement-modal-backdrop" id="orgUsersBackdrop" data-org-users-modal="${type}:${id}">
+        <div class="procurement-modal" style="width:min(940px,100%)">
+          <div class="procurement-modal-head">
+            <div><h3>Usuarios · ${escHTML(entity.nombre)}</h3></div>
+            <button type="button" id="closeOrgUsersBtn" aria-label="Cerrar">×</button>
+          </div>
+          <div class="procurement-modal-body">${renderOrgUsuariosHTML(entity, type, { canEdit: true, showActivity: true })}</div>
+        </div>
+      </div>`;
+    const close = () => { modalWrap.innerHTML = ""; };
+    document.getElementById("closeOrgUsersBtn")?.addEventListener("click", close);
+    document.getElementById("orgUsersBackdrop")?.addEventListener("click", e => { if (e.target.id === "orgUsersBackdrop") close(); });
+  }
+
+  function openOrgUserModal(type, id, userId, after) {
+    const entity = findOrg(type, id);
+    const modalWrap = document.getElementById("modalContainer");
+    if (!entity || !modalWrap) return;
+    const us = getOrgUsuarios(entity, type);
+    const u = us.find(x => x.id === userId) || { nombre: "", apellidos: "", cargo: "", email: "", telefono: "", avisos: "todos", admin: false };
+    const f = (name, label, val, extra = "") => `<label class="create-exp-label">${label}<input class="create-exp-input" name="${name}" value="${escHTML(val || "")}" ${extra} /></label>`;
+    modalWrap.innerHTML = `
+      <div class="procurement-modal-backdrop" id="orgUserBackdrop">
+        <form class="procurement-modal" id="orgUserForm" style="width:min(560px,100%)">
+          <div class="procurement-modal-head">
+            <div><h3>${userId ? "Editar usuario" : "Añadir usuario"} · ${escHTML(entity.nombre)}</h3></div>
+            <button type="button" id="closeOrgUserBtn" aria-label="Cerrar">×</button>
+          </div>
+          <div class="procurement-modal-body org-user-form">
+            ${f("nombre", "Nombre", u.nombre, "required maxlength=\"80\"")}
+            ${f("apellidos", "Apellidos", u.apellidos, "maxlength=\"120\"")}
+            ${f("cargo", "Cargo o departamento", u.cargo, "maxlength=\"120\" placeholder=\"Ej: Compras, Calidad, Jefe de obra\"")}
+            ${f("email", "Email", u.email, "type=\"email\" required maxlength=\"160\"")}
+            ${f("telefono", "Teléfono", u.telefono, "maxlength=\"40\"")}
+            <label class="create-exp-label">Avisos<select class="create-exp-select" name="avisos">${Object.entries(AVISOS_USUARIO).map(([k, v]) => `<option value="${k}" ${u.avisos === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+          </div>
+          <div class="procurement-modal-footer">
+            <button class="admin-quiet-button" type="button" id="cancelOrgUserBtn">Cancelar</button>
+            <button class="admin-primary-button" type="submit">${icon("check", 14)} Guardar</button>
+          </div>
+        </form>
+      </div>`;
+    const close = () => { modalWrap.innerHTML = ""; after(); };
+    document.getElementById("closeOrgUserBtn")?.addEventListener("click", close);
+    document.getElementById("cancelOrgUserBtn")?.addEventListener("click", close);
+    document.getElementById("orgUserForm")?.addEventListener("submit", e => {
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget);
+      const data = Object.fromEntries(["nombre", "apellidos", "cargo", "email", "telefono", "avisos"].map(k => [k, String(fd.get(k) || "").trim()]));
+      if (!data.nombre || !data.email) { showToast("⚠️ Nombre y email son obligatorios"); return; }
+      const full = `${data.nombre} ${data.apellidos}`.trim();
+      if (userId) { Object.assign(u, data); logOrgActividad(entity, type, `Edita los datos de ${full}`); }
+      else { us.push({ id: "U" + Date.now().toString(36), ...data, admin: false }); logOrgActividad(entity, type, `Añade a ${full} como usuario`); }
+      showToast(userId ? "✓ Usuario actualizado." : `✓ ${full} añadido. Recibirá una invitación por email.`);
+      close();
+    });
+  }
+
+  document.addEventListener("click", e => {
+    const btn = e.target.closest("[data-org-user-add], [data-org-user-edit], [data-org-user-del], [data-org-user-admin], [data-org-users-open]");
+    if (!btn) return;
+    const type = btn.dataset.orgType, id = btn.dataset.orgId;
+    if (btn.dataset.orgUsersOpen !== undefined) { e.preventDefault(); e.stopPropagation(); openOrgUsersAdminModal(type, id); return; }
+    const entity = findOrg(type, id);
+    if (!entity) return;
+    const inAdminModal = !!btn.closest("[data-org-users-modal]");
+    const after = () => inAdminModal ? openOrgUsersAdminModal(type, id) : renderApp();
+    const us = getOrgUsuarios(entity, type);
+    if (btn.dataset.orgUserAdd !== undefined) return openOrgUserModal(type, id, null, after);
+    if (btn.dataset.orgUserEdit) return openOrgUserModal(type, id, btn.dataset.orgUserEdit, after);
+    const u = us.find(x => x.id === (btn.dataset.orgUserDel || btn.dataset.orgUserAdmin));
+    if (!u) return;
+    const full = `${u.nombre} ${u.apellidos}`.trim();
+    if (btn.dataset.orgUserDel) {
+      entity.usuarios = us.filter(x => x !== u);
+      logOrgActividad(entity, type, `Quita el acceso a ${full}`);
+      showToast(`✓ ${full} ya no tiene acceso.`);
+    } else {
+      us.forEach(x => { x.admin = x === u; });
+      logOrgActividad(entity, type, `Nombra a ${full} admin de la cuenta`);
+      showToast(`✓ ${full} es ahora el admin de la cuenta.`);
+    }
+    after();
+  });
+  document.addEventListener("change", e => {
+    const sel = e.target.closest && e.target.closest("[data-org-user-avisos]");
+    if (!sel) return;
+    const entity = findOrg(sel.dataset.orgType, sel.dataset.orgId);
+    const u = entity && getOrgUsuarios(entity, sel.dataset.orgType).find(x => x.id === sel.dataset.orgUserAvisos);
+    if (!u) return;
+    u.avisos = sel.value;
+    logOrgActividad(entity, sel.dataset.orgType, `Avisos de ${`${u.nombre} ${u.apellidos}`.trim()}: ${AVISOS_USUARIO[u.avisos]}`);
+    showToast(`✓ Avisos: ${AVISOS_USUARIO[u.avisos]}.`);
+  });
+
   function renderProfileView(role) {
     if (role === "proveedor") {
       const prv = DIRECTORIO_PROVEEDORES.find(p => p.id === "PRV-01") || DIRECTORIO_PROVEEDORES[0];
@@ -9892,6 +10161,7 @@
           </div>
         </details>
 
+        ${renderOrgUsuariosCard(prv, "proveedor", "prvUsers")}
         ${renderGeneralDocsCard("proveedor", prv, "prvDocs")}
 
         <!-- Bloque Flotante 2: Dos columnas asimétricas independientes (1fr | 1.15fr), cada una colapsable -->
@@ -10110,6 +10380,7 @@
         </div>
       </details>
 
+      ${renderOrgUsuariosCard(cli, "cliente", "cliUsers")}
       ${renderGeneralDocsCard("cliente", cli, "cliDocs")}
 
       <details class="b2b-profile-card is-collapsible" style="margin-bottom:0" data-profile-collapse="cliCerts" ${profileCollapseState.cliCerts ? "open" : ""}>
@@ -12551,6 +12822,13 @@
     });
 
     // SOFEIN confirma la preselección y pide las ofertas
+    document.querySelectorAll("[data-prv-note]").forEach(area => area.addEventListener("input", () => {
+      const c = selCtx(area);
+      if (!c || !c.matching) return;
+      const key = area.dataset.prvNote;
+      c.matching[key] = c.matching[key] || {};
+      c.matching[key][area.dataset.prvId] = area.value.trim();
+    }));
     document.querySelectorAll("[data-sel-note]").forEach(area => area.addEventListener("input", () => {
       const c = selCtx(area);
       if (c && c.matching) c.matching[area.dataset.selNote] = area.value.trim();
@@ -12808,6 +13086,45 @@
       pushAutoNotice({ exp: c.exp, sumId: c.sum?.id || null, roles: ["cliente"], categoria: "Cotización", tagClass: "rejected", titulo: `SOFEIN no envía la petición de mejora (${c.sumLabel})`, descripcion: mj.motivoRechazo, accion: "Ver comparativa", ruta: c.ruta });
       selLog(c, "SOFEIN rechaza la petición de mejora", mj.motivoRechazo);
       showToast("✓ Petición rechazada. El cliente ha recibido el motivo.");
+      renderApp();
+    }));
+
+    document.querySelectorAll("[data-propio-send]").forEach(btn => btn.addEventListener("click", () => {
+      if (activeRole !== "cliente") return;
+      const c = selCtx(btn);
+      const box = btn.closest(".propio-form");
+      const val = k => (box?.querySelector(`[data-propio-field="${k}"]`)?.value || "").trim();
+      const pp = { id: "PP-" + Date.now().toString(36), nombre: val("nombre"), lugar: val("lugar"), contacto: val("contacto"), contactoDato: val("contactoDato"), estado: "pendiente", fecha: todayDocDate() };
+      if (!pp.nombre || !pp.lugar || !pp.contacto || !pp.contactoDato) { showToast("⚠️ Completa nombre, lugar, persona de contacto y teléfono o email"); return; }
+      c.matching.proveedoresPropios = [...(c.matching.proveedoresPropios || []), pp];
+      pushAutoNotice({ exp: c.exp, sumId: c.sum?.id || null, roles: ["admin"], categoria: "Selección", titulo: `El cliente propone incluir a ${pp.nombre} (${c.sumLabel})`, descripcion: `${pp.lugar} · ${pp.contacto} · ${pp.contactoDato}`, accion: "Estudiar proveedor", ruta: c.ruta });
+      selLog(c, `El cliente propone un proveedor propio: ${pp.nombre}`);
+      showToast("✓ Propuesta enviada a SOFEIN.");
+      renderApp();
+    }));
+    document.querySelectorAll("[data-propio-accept], [data-propio-reject]").forEach(btn => btn.addEventListener("click", () => {
+      if (activeRole !== "admin") return;
+      const c = selCtx(btn);
+      const accept = !!btn.dataset.propioAccept;
+      const id = btn.dataset.propioAccept || btn.dataset.propioReject;
+      const pp = (c.matching.proveedoresPropios || []).find(x => x.id === id);
+      if (!pp) return;
+      if (accept) {
+        let prv = DIRECTORIO_PROVEEDORES.find(p => sameEntity(p.nombre, pp.nombre));
+        if (!prv) {
+          const isMail = /@/.test(pp.contactoDato);
+          prv = { id: `PRV-P${DIRECTORIO_PROVEEDORES.length + 1}`, nombre: pp.nombre, cif: "Pendiente", sede: pp.lugar, suministros: c.sum ? [sumTipoKey(c.sum)] : [], suministrosCondiciones: {}, conformidades: [], materiales: c.sum ? c.sum.tipo : "", contacto: pp.contacto, email: isMail ? pp.contactoDato : "", telefono: isMail ? "" : pp.contactoDato, telefonos: isMail ? [] : [pp.contactoDato], leadTimeMedio: "—", condicionesPago: "—", propuestoPorCliente: true };
+          DIRECTORIO_PROVEEDORES.push(prv);
+        }
+        pp.estado = "aceptado"; pp.proveedorId = prv.id;
+        if (!c.matching.proveedoresPreseleccionadosPorAdmin.includes(prv.id)) c.matching.proveedoresPreseleccionadosPorAdmin.push(prv.id);
+      } else {
+        pp.estado = "descartado";
+        pp.motivo = (document.querySelector(`[data-propio-motivo="${id}"]`)?.value || "").trim() || "No cumple los requisitos";
+      }
+      pushAutoNotice({ exp: c.exp, sumId: c.sum?.id || null, roles: ["cliente"], categoria: "Selección", tagClass: accept ? "warning" : "rejected", titulo: accept ? `SOFEIN incluye a ${pp.nombre} en la preselección (${c.sumLabel})` : `SOFEIN descarta a ${pp.nombre} (${c.sumLabel})`, descripcion: accept ? "Ya puedes pedirle cotización." : pp.motivo, accion: "Ver preselección", ruta: c.ruta });
+      selLog(c, accept ? `SOFEIN incluye el proveedor propio ${pp.nombre}` : `SOFEIN descarta el proveedor propio ${pp.nombre}`, accept ? "" : pp.motivo);
+      showToast(accept ? `✓ ${pp.nombre} incluido en la preselección y en el directorio.` : "✓ Propuesta descartada. El cliente ha recibido el motivo.");
       renderApp();
     }));
 
@@ -13262,6 +13579,7 @@
           ${opt("cliente", "Cliente")}
           ${opt("proveedor", "Proveedor")}
         </div>
+        <small class="doc-vis-warning" hidden></small>
       </div>
     `;
   }
@@ -13815,7 +14133,7 @@
               ${renderVisibilityCheckboxesHTML(del.visibleTo || ["admin", "cliente", "proveedor"])}
 
               <label style="display:grid;gap:6px;font-size:0.75rem;font-weight:600;color:var(--entity-muted)">
-                Notas / Observaciones
+                <span>Notas / Observaciones ${renderVisibilityHint("quien marques arriba como visible")}</span>
                 <textarea name="notes" rows="2" placeholder="Añade notas de validación o instrucciones..." style="padding:8px 10px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem">${del.notes || ""}</textarea>
               </label>
             </div>
@@ -14126,7 +14444,7 @@
           <form id="modalEditDocNoteForm">
             <div class="procurement-modal-body" style="gap:12px">
               <label style="display:grid;gap:6px;font-size:0.75rem;font-weight:600;color:var(--entity-muted)">
-                Nota / Comentario en tabla de Documentación
+                <span>Nota / Comentario en tabla de Documentación ${renderVisibilityHint("quien marques como visible")}</span>
                 <textarea name="notes" rows="3" placeholder="Escribe una nota o indicación para este documento..." style="padding:9px 11px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem;line-height:1.45">${currentNote}</textarea>
               </label>
             </div>
@@ -14199,7 +14517,7 @@
                 <input name="titulo" required placeholder="Ej: Llamada con jefe de obra sobre ventana de descarga" style="${inputStyle}" />
               </label>
               <label style="display:grid;gap:6px;font-size:0.75rem;font-weight:600;color:var(--entity-muted)">
-                Detalle
+                <span>Detalle <small class="create-exp-visibility">${icon("lock", 11)} Solo SOFEIN</small></span>
                 <textarea name="detalle" rows="3" placeholder="Notas internas de seguimiento…" style="padding:9px 11px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem;line-height:1.45"></textarea>
               </label>
               ${renderCreateAttachHTML("anotacion", false, Infinity)}
@@ -14258,7 +14576,7 @@
           <form id="modalRejectDocForm">
             <div class="procurement-modal-body" style="gap:14px">
               <label style="display:grid;gap:6px;font-size:0.75rem;font-weight:600;color:var(--entity-muted)">
-                Motivo Técnico del Rechazo / Subsanación Requerida
+                <span>Motivo Técnico del Rechazo / Subsanación Requerida ${renderVisibilityHint("SOFEIN y quien subió el documento")}</span>
                 <textarea name="motivo" rows="3" required style="padding:10px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem">Falta el sello y firma del laboratorio acreditado ENAC en el anexo de resultados de la página 4.</textarea>
               </label>
             </div>
@@ -14467,11 +14785,11 @@
                 <input name="titulo" required value="${escHTML(reg?.titulo || "")}" placeholder="Ej: Retraso en la expedición del segundo lote" style="${inputStyle}" />
               </label>
               <label style="${labelStyle}">
-                Descripción detallada
+                <span>Descripción detallada ${renderVisibilityHint("SOFEIN y las partes del registro")}</span>
                 <textarea name="descripcion" rows="4" required placeholder="Qué ha ocurrido, quién lo comunica y cómo afecta al suministro…" style="${areaStyle}">${escHTML(reg?.descripcion || "")}</textarea>
               </label>
               <label style="${labelStyle}">
-                Solución propuesta por SOFEIN
+                <span>Solución propuesta por SOFEIN ${renderVisibilityHint("SOFEIN y las partes del registro")}</span>
                 <textarea name="solucion" rows="3" required placeholder="Acuerdo que SOFEIN propone a cliente y proveedor…" style="${areaStyle}">${escHTML(reg?.solucion || "")}</textarea>
               </label>
               <div class="reg-change-grid">
@@ -14915,7 +15233,7 @@
                 </label>
               `}
               <label style="${labelStyle}">
-                Descripción del aviso
+                <span>Descripción del aviso ${renderVisibilityHint("el destinatario y SOFEIN")}</span>
                 <textarea name="descripcion" rows="4" required placeholder="Qué debe saber o hacer el destinatario…" style="padding:9px 11px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem;line-height:1.45;resize:vertical">${escHTML(keep.descripcion || "")}</textarea>
               </label>
             </div>
@@ -15772,6 +16090,21 @@
     const x = Math.min(e.clientX + pad, window.innerWidth - w - 8);
     rowHint.style.transform = `translate(${Math.max(8, x)}px, ${e.clientY + pad}px)`;
     rowHint.classList.add("is-visible");
+  });
+  // F3: aviso al dar visibilidad a cliente o proveedor (documentos y notas)
+  document.addEventListener("change", e => {
+    const input = e.target;
+    if (!(input instanceof HTMLInputElement) || input.type !== "checkbox") return;
+    const box = input.closest(".doc-visibility-box, .create-exp-visibility-picker");
+    const warn = box && box.querySelector(".doc-vis-warning");
+    if (!warn) return;
+    const who = [...box.querySelectorAll('input[type="checkbox"]:checked:not([disabled])')]
+      .map(i => /cliente/i.test(i.name || i.value) ? "el cliente" : /proveedor/i.test(i.name || i.value) ? "el proveedor" : /destinatario/i.test(i.name || i.value) ? "el destinatario" : "")
+      .filter(Boolean);
+    const justGranted = input.checked && /cliente|proveedor|destinatario/i.test(input.name || input.value);
+    warn.hidden = !(justGranted || (!warn.hidden && who.length));
+    if (!who.length) { warn.hidden = true; return; }
+    warn.innerHTML = `${icon("alert", 12)} Atención: ${who.join(" y ")} ${who.length > 1 ? "podrán" : "podrá"} verlo.${who.includes("el cliente") && who.includes("el proveedor") ? " En convencional, comprueba que no revela a la otra parte." : ""}`;
   });
   document.addEventListener("scroll", hideRowHint, true);
   window.addEventListener("hashchange", hideRowHint);
