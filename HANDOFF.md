@@ -2,6 +2,11 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Bloque 5: expediente desde cero (v74)
+
+- «Nuevo expediente» (solo SOFEIN) en la página Expedientes → `#admin/expedientes/nuevo`. Mismo formulario que el estudio con proceso, proveedor adjudicado, precio del pedido y fecha acordada por suministro, y adjuntos del pedido. Crea `origen: "directo"` en Gestión del pedido, sin Estudio ni contratos en plataforma (`contratoExterno`), con el plan de fabricación como primer entregable, confirmación del cliente y aviso al proveedor. Etiqueta DESDE CERO para SOFEIN.
+- Pendiente: en directo convencional no se pide aún el coste del proveedor (el proveedor ve el precio del pedido).
+
 ## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Bloque 4: proceso convencional (v73)
 
 **Hecho**

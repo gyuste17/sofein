@@ -10319,3 +10319,6 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
   .proceso-radio-row { grid-template-columns: minmax(0, 1fr); }
   .conv-offer-calc .create-exp-label { width: 100%; }
 }
+/* Bloque 5 (v74): expediente desde cero */
+.create-direct-intro { display: flex; align-items: flex-start; gap: 8px; max-width: 920px; margin: -8px auto 18px; padding: 10px 14px; border: 1px solid var(--entity-line); border-radius: 10px; background: var(--entity-panel); font-size: 0.8rem; color: var(--entity-muted); line-height: 1.45; }
+.create-direct-intro svg { flex-shrink: 0; margin-top: 2px; color: var(--entity-accent); }

@@ -317,7 +317,7 @@ Quick wins hechos en el front (plan completo: `docs/PLAN_CAMBIOS_VIDEO_FLOR.md`)
 - **Validación de ofertas una a una:** en `cotizaciones`, `validacion` (`pendiente` · `validada` · `devuelta`), `motivo_devolucion text`, `validada_at`, `validada_por`, y `devolucion_atendida text` cuando el proveedor reenvía. Solo las `validada` se muestran al cliente en la comparativa (RLS). Devolver genera aviso al proveedor.
 - **Acciones pendientes con motivo:** hoy se calculan en el front (`getExpPendingActions`). En backend conviene una vista o RPC `acciones_pendientes(expediente_id, rol)` que devuelva `{label, ruta}` con las mismas reglas.
 
-### 4.13 Estudios y Expedientes (v70–v73, 4 dic 2026)
+### 4.13 Estudios y Expedientes (v70–v74, 4 dic 2026)
 
 Especificación: `docs/SPEC_ESTUDIO_EXPEDIENTE.md`. Hecho en el front (bloques 1 a 3):
 
@@ -341,6 +341,11 @@ Especificación: `docs/SPEC_ESTUDIO_EXPEDIENTE.md`. Hecho en el front (bloques 1
 - **Visibilidad (RLS):** en convencional el cliente nunca ve proveedor, coste ni margen, y el proveedor ve a SOFEIN como cliente y destino (vistas `v_suministros_cliente` / `v_suministros_proveedor` que sustituyen esos campos). El registro de cambios de la selección es solo de SOFEIN (`registro_cambios.solo_admin = true`). Front: `partyNameFor`, `getSuministrosForRole`.
 - **Documentos:** un documento del cliente no lo ve el proveedor (y al revés) salvo que SOFEIN lo reenvíe: `entregables.reenviado bool`. Los avisos de subida respetan esa regla. Front: `canRoleSeeDeliverable(del, role, exp)`, botón «Reenviar».
 - **Registro de incidencias:** `registros.parte` (`cliente` | `proveedor`, nulo en no convencional). Solo lo ve esa parte (y SOFEIN) y se cierra con su firma y la adenda. Front: `canRoleSeeRegistro`, `isRegistroCerrado`.
+
+**Bloque 5 (v74): expediente desde cero (A2/B2)**
+
+- `expedientes.origen` enum `estudio` | `directo`. Solo SOFEIN crea uno directo («Nuevo expediente» en la página Expedientes): proceso, cliente, destino y, por suministro, proveedor adjudicado, precio del pedido y fecha de entrega acordada; adjuntos con el contrato o pedido firmado y la cotización. Nace en `pedido` con `expediente_num = 1`, sin página de Estudio, sin selector y sin filas en `contratos` (`suministros.contrato_externo = true`; el contrato va como documento). Pide la confirmación del cliente (`xp1`) y avisa al proveedor. RPC `crear_expediente_directo(payload)`. Front: `renderCreateExpedienteView(role, true)`, `exp.origen`, `sum.contratoExterno`.
+
 
 ---
 

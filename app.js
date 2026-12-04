@@ -2773,7 +2773,7 @@
 
     const pageTitle = role === "admin" ? L.Many : `Mis ${L.many}`;
     // SOFEIN crea estudios; el cliente solo solicita estudios (nunca expedientes). Expediente desde cero: bloque 5.
-    const createBtnHTML = !isStudyPage ? ""
+    const createBtnHTML = !isStudyPage ? (role === "admin" ? `<button class="admin-quiet-button" type="button" data-go="#admin/expedientes/nuevo" title="Expediente desde cero: el pedido ya está adjudicado y contratado fuera de la plataforma">${icon("plus", 16)} Nuevo expediente</button>` : "")
       : role === "admin"
         ? `<button class="admin-primary-button" type="button" data-go="#admin/nuevo">${icon("plus", 16)} Nuevo estudio</button>`
         : role === "cliente"
@@ -3669,7 +3669,9 @@
     }).filter(Boolean);
   }
 
+  let createDirectMode = false; // Expediente desde cero (A2/B2): pide proveedor, precio y entrega acordados
   function renderCreateSuministroRowHTML(idx, isRoleAdmin, defaultDate, removable) {
+    const directo = createDirectMode && isRoleAdmin;
     return `
       <div class="suministro-item" data-suministro-index="${idx}">
         <div class="suministro-item-top">
@@ -3688,8 +3690,8 @@
             <input name="suministro_unidades_${idx}" class="create-exp-input" required placeholder="Ej: 14.500 unidades" />
           </label>
           <label class="create-exp-label">
-            Presupuesto estimado
-            <input name="suministro_presupuesto_${idx}" class="create-exp-input" placeholder="Ej: 120.000 €" />
+            ${directo ? "Precio del pedido" : "Presupuesto estimado"}
+            <input name="suministro_presupuesto_${idx}" class="create-exp-input" ${directo ? "required" : ""} placeholder="Ej: 120.000 €" />
           </label>
         </div>
         <div class="create-exp-grid-3" style="margin-bottom:10px">
@@ -3700,9 +3702,17 @@
             </select>
           </label>
           <label class="create-exp-label">
-            Fecha solicitada por el cliente <span class="create-exp-hint" title="Es la fecha en la que el cliente pide la mercancía en destino. La fecha real de entrega se acuerda después con el proveedor.">ⓘ</span>
+            ${directo ? "Fecha de entrega acordada" : `Fecha solicitada por el cliente <span class="create-exp-hint" title="Es la fecha en la que el cliente pide la mercancía en destino. La fecha real de entrega se acuerda después con el proveedor.">ⓘ</span>`}
             <input type="date" name="suministro_fecha_${idx}" class="create-exp-input suministro-fecha-input" value="${defaultDate}" />
           </label>
+          ${directo ? `
+          <label class="create-exp-label">
+            Proveedor adjudicado
+            <select name="suministro_proveedor_${idx}" class="create-exp-select" required data-sum-proveedor>
+              <option value="">Elige el proveedor…</option>
+              ${DIRECTORIO_PROVEEDORES.map(pv => `<option value="${escHTML(pv.nombre)}">${escHTML(pv.nombre)}</option>`).join("")}
+            </select>
+          </label>` : ""}
         </div>
         <label class="create-exp-label" style="margin-bottom:10px">
           <span>Especificaciones ${renderVisibilityHint("SOFEIN, el cliente y los proveedores a los que se pida oferta")}</span>
@@ -3754,9 +3764,13 @@
     box.querySelector('[data-summary="first"]').textContent = t.first ? formatIsoDateEs(t.first) : "-";
   }
 
-  function renderCreateExpedienteView(creatorRole) {
+  function renderCreateExpedienteView(creatorRole, directo = false) {
     const isRoleAdmin = creatorRole === "admin";
-    const breadcrumbBase = isRoleAdmin
+    directo = directo && isRoleAdmin;
+    createDirectMode = directo;
+    const breadcrumbBase = directo
+      ? `<a href="#admin/expedientes">Expedientes</a> / <span>Nuevo expediente</span>`
+      : isRoleAdmin
       ? `${SHOW_ADMIN_HUB ? `<a href="#admin/overview">Visión global</a> / ` : ""}<a href="#admin/estudios">Estudios</a> / <span>Nuevo estudio</span>`
       : `<a href="#cliente/estudios">Mis estudios</a> / <span>Solicitar estudio</span>`;
 
@@ -3767,9 +3781,12 @@
 
       <div class="admin-view-head" style="margin-bottom:${isRoleAdmin ? '22px' : '14px'}">
         <div>
-          <h1>${isRoleAdmin ? "Nuevo estudio" : "Solicitar estudio"}</h1>
+          <h1>${directo ? "Nuevo expediente" : isRoleAdmin ? "Nuevo estudio" : "Solicitar estudio"}</h1>
         </div>
       </div>
+      ${directo ? `
+        <p class="create-direct-intro">${icon("info", 14)} Expediente desde cero: el pedido ya está adjudicado y contratado fuera de la plataforma. Indica el proceso, el proveedor de cada suministro y adjunta la información del pedido (contrato, cotización…). No pasa por Estudios.</p>
+      ` : ""}
 
       ${!isRoleAdmin ? `
         <div style="display:flex;justify-content:center;margin-bottom:22px">
@@ -3779,7 +3796,7 @@
         </div>
       ` : ""}
 
-      <form id="createExpedienteFullForm" class="create-exp-wrap">
+      <form id="createExpedienteFullForm" class="create-exp-wrap" data-origen="${directo ? "directo" : "estudio"}">
         <!-- Bloque 1: General -->
         <section class="create-exp-card">
           <div class="create-exp-card-head">
@@ -3838,7 +3855,7 @@
           </div>
 
           <button class="suministro-add-btn" type="button" id="addSuministroRowBtn">
-            ${icon("plus", 14)} Añadir otro suministro al estudio
+            ${icon("plus", 14)} Añadir otro suministro al ${directo ? "expediente" : "estudio"}
           </button>
         </section>
 
@@ -3846,7 +3863,8 @@
         <section class="create-exp-card">
           <div class="create-exp-card-head">
             <div>
-              <h3>${icon("file", 18)} 3. Notas y adjuntos</h3>
+              <h3>${icon("file", 18)} 3. ${directo ? "Información del pedido, notas y adjuntos" : "Notas y adjuntos"}</h3>
+              ${directo ? `<small class="create-exp-visibility">Adjunta aquí el contrato o pedido firmado y la cotización aceptada.</small>` : ""}
             </div>
           </div>
 
@@ -3870,7 +3888,7 @@
 
         <!-- Resumen calculado a partir de los suministros -->
         <section class="create-exp-card create-exp-summary" id="createExpSummary">
-          <div class="create-exp-card-head"><div><h3>${icon("activity", 18)} Resumen del estudio</h3></div></div>
+          <div class="create-exp-card-head"><div><h3>${icon("activity", 18)} Resumen del ${directo ? "expediente" : "estudio"}</h3></div></div>
           <div class="create-exp-summary-grid">
             <div><span>Suministros</span><strong data-summary="count">1</strong></div>
             <div class="is-wide"><span>Qué se suministra (grupo › subgrupo)</span><strong data-summary="items">-</strong></div>
@@ -3880,11 +3898,11 @@
 
         <!-- Acciones Finales -->
         <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:10px">
-          <button class="admin-quiet-button" type="button" data-go="${isRoleAdmin ? '#admin/estudios' : '#cliente/estudios'}">
-            ← Estudios
+          <button class="admin-quiet-button" type="button" data-go="${directo ? '#admin/expedientes' : isRoleAdmin ? '#admin/estudios' : '#cliente/estudios'}">
+            ← ${directo ? "Expedientes" : "Estudios"}
           </button>
           <button class="admin-primary-button" type="submit" id="submitCreateExpBtn" style="padding:10px 22px;font-size:0.85rem">
-            ${icon("check", 16)} ${isRoleAdmin ? "Crear estudio" : "Solicitar estudio"}
+            ${icon("check", 16)} ${directo ? "Crear expediente" : isRoleAdmin ? "Crear estudio" : "Solicitar estudio"}
           </button>
         </div>
       </form>
@@ -6857,6 +6875,7 @@
                   <option value="no_convencional" ${isConvencional(exp) ? "" : "selected"}>NO CONVENCIONAL</option>
                   <option value="convencional" ${isConvencional(exp) ? "selected" : ""}>CONVENCIONAL</option>
                 </select>` : procesoTagHTML(exp)) : ""}
+              ${isRoleAdmin && exp.origen === "directo" ? `<span class="proceso-tag" title="Expediente creado desde cero, sin Estudio">DESDE CERO</span>` : ""}
               ${isRoleAdmin ? (confirmPendingHere
                 ? `<span class="confirm-mark is-pending" title="El cliente todavía no ha confirmado este ${pageWord}">${icon("alert", 12)} Pendiente de confirmar</span>`
                 : `<span class="confirm-mark is-ok" title="${(getClientConfirm(exp, confirmKey) || {}).fecha ? `Confirmado el ${escHTML(getClientConfirm(exp, confirmKey).fecha)}` : "Confirmado por el cliente"}">${icon("check", 12)} Confirmado</span>`) : ""}
@@ -8804,7 +8823,10 @@
       return renderSelectorProveedoresView(param || "SFN-2026-K9M2");
     }
 
-    if (section === "nuevo" || (section === "expedientes" && param === "nuevo")) {
+    if (section === "expedientes" && param === "nuevo") {
+      return renderCreateExpedienteView("admin", true);
+    }
+    if (section === "nuevo") {
       return renderCreateExpedienteView("admin");
     }
 
@@ -11042,7 +11064,9 @@
           const espec = it.querySelector('[name^="suministro_especificaciones"]')?.value.trim() || "";
           const pres = it.querySelector('[name^="suministro_presupuesto"]')?.value.trim() || "";
           const fechaSum = it.querySelector('[name^="suministro_fecha"]')?.value || "";
+          const prvSum = it.querySelector("[data-sum-proveedor]")?.value || "";
           suministrosList.push({
+            proveedor: prvSum,
             material: mat,
             subtipo,
             unidades: units,
@@ -11062,6 +11086,8 @@
         const newId = generateExpedienteId(newYear);
 
         const isRoleAdmin = activeRole === "admin";
+        const directo = isRoleAdmin && e.currentTarget.dataset.origen === "directo";
+        const firstPhase = directo ? EXP_FIRST_PHASE : (isRoleAdmin ? 1 : 0);
         const todayStr = new Date().toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" }).replace(/\./g, "");
 
         // Adjunto de creación → documento de Fase 1 (Alcance). SOFEIN fija la visibilidad al crear;
@@ -11085,7 +11111,7 @@
           };
         };
         const generalDocs = adjuntosGenerales.map(a => toCreationDoc(a, "General"));
-        const fase2Docs = isRoleAdmin ? [
+        const fase2Docs = isRoleAdmin && !directo ? [
           { name: "Preselección de Proveedores Homologados", owner: "SOFEIN", state: "review", format: "PDF", file: null, date: "Listo para lanzar" }
         ] : [];
 
@@ -11103,17 +11129,18 @@
           cliente: cliente,
           destinatarioFinal: dest,
           proceso: isRoleAdmin && form.get("proceso") === "convencional" ? "convencional" : "no_convencional",
-          proveedor: isRoleAdmin ? "Pendiente de matching y cotización" : "Pendiente de asignación por SOFEIN",
+          proveedor: directo ? ([...new Set(suministrosList.map(x => x.proveedor))].length === 1 ? suministrosList[0].proveedor : "Varios proveedores") : isRoleAdmin ? "Pendiente de matching y cotización" : "Pendiente de asignación por SOFEIN",
+          origen: directo ? "directo" : "estudio",
           presupuestoTotal: presupuesto,
           notas: notasExpediente,
           notasVisibleTo: ["admin", ...(!isRoleAdmin || form.get("notasVisCliente") ? ["cliente"] : []), ...(isRoleAdmin && form.get("notasVisProveedor") ? ["proveedor"] : [])],
-          faseActual: isRoleAdmin ? 1 : 0, // Admin valida directo a Fase 1 (Apuntes 06); Cliente requiere validación previa
+          faseActual: firstPhase, // Estudio: SOFEIN a Proveedores, cliente a Alcance (validación previa). Directo: Gestión del pedido
           plazoPactado: isRoleAdmin ? "45 días" : "Pendiente de cotización",
           plazoRealEstimado: isRoleAdmin ? "45 días" : "Pendiente de validación",
           desviacionDias: isRoleAdmin ? "0 días (En plazo)" : "Pendiente de validación SOFEIN",
           estado: isRoleAdmin ? "review" : "pending_validation",
           incidencias: [],
-          deliverables: {
+          deliverables: directo ? { 0: [], 1: [], 2: [], 3: [...generalDocs], 4: [] } : {
             0: [...generalDocs],
             1: fase2Docs.map(d => ({ ...d })),
             2: [], 3: [], 4: []
@@ -11121,6 +11148,7 @@
         };
 
         EXPEDIENTES.unshift(newExpediente);
+        const planDoc = () => ({ name: "Plan de fabricación y programa de ensayos", reqDate: "Hoy", owner: "Proveedor", state: "pending", format: "PDF", file: null, date: "Pendiente", visibleTo: ["admin", "cliente", "proveedor"], notes: "Primer entregable del pedido" });
 
         const isMultiSum = suministrosList.length > 1;
         const newSums = [];
@@ -11142,18 +11170,25 @@
             presupuesto: s.presupuesto || null,
             adjunto: sumDocs[0] ? sumDocs[0].file : null,
             expId: newId,
-            proveedor: "Por determinar",
+            proveedor: directo ? (s.proveedor || "Por determinar") : "Por determinar",
             cliente: cliente,
             destino: dest,
             ano: 2026,
-            faseActual: isRoleAdmin ? 1 : 0,
-            faseNombre: isRoleAdmin ? "Fase 2: Cotización" : "Fase 1: Alcance",
+            faseActual: firstPhase,
+            faseNombre: `${PHASES[firstPhase].num}. ${PHASES[firstPhase].name}`,
             accionesPendientes: isRoleAdmin ? 1 : 0,
             fechaEntrega: effectiveDate ? new Date(effectiveDate).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" }) : "10 nov 2026",
             fechaEntregaIso: effectiveDate || "2026-11-10",
             estado: "activo"
           };
-          if (isMultiSum) {
+          if (directo) {
+            // Contratado fuera de la plataforma: sin contratos ni selector; la documentación empieza en Gestión del pedido
+            newSum.expedienteNum = 1;
+            newSum.contratos = [];
+            newSum.contratoExterno = true;
+            if (isMultiSum) newSum.deliverables = { 0: [], 1: [], 2: [], 3: [...generalDocs.map(d => ({ ...d, visibleTo: [...d.visibleTo] })), ...sumDocs, planDoc()], 4: [] };
+            else newExpediente.deliverables[3].push(...sumDocs, planDoc());
+          } else if (isMultiSum) {
             // Con varios suministros, cada uno tiene su propia Documentación: adjuntos generales + los suyos
             newSum.deliverables = {
               0: [...generalDocs.map(d => ({ ...d, visibleTo: [...d.visibleTo] })), ...sumDocs],
@@ -11167,6 +11202,29 @@
         });
         SUMINISTROS.unshift(...newSums);
 
+        if (directo) {
+          addExpedienteCambioLog(newExpediente, {
+            tipo: "Alta de expediente", suministro: "General", fase: EXP_FIRST_PHASE,
+            titulo: `SOFEIN crea el expediente desde cero para ${cliente} (${procesoLabel(newExpediente)})`,
+            detalle: newSums.map(x => `${x.id} ${x.tipo} · ${x.proveedor}`).join(", ")
+          });
+          setClientConfirmPending(newExpediente, confirmKeyFor("expediente", 1));
+          pushAutoNotice({
+            exp: newExpediente, roles: ["cliente"], categoria: "Nuevo Expediente",
+            titulo: `SOFEIN ha abierto el expediente ${newId} para ti`,
+            descripcion: `Revisa el expediente "${newExpediente.tituloGenerico}" y confirma que los datos son correctos.`,
+            accion: "Confirmar expediente"
+          });
+          newSums.filter(x => /iberrail/i.test(x.proveedor)).forEach(x => pushAutoNotice({
+            exp: newExpediente, sumId: x.id, roles: ["proveedor"], categoria: "Nuevo pedido",
+            titulo: `Nuevo pedido en curso: ${x.id} (${x.tipo})`,
+            descripcion: "SOFEIN ha abierto el expediente del pedido. Sube el plan de fabricación y el programa de ensayos.",
+            accion: "Ver expediente"
+          }));
+          showToast(`✓ Expediente ${newId} creado. El cliente ha recibido un aviso para confirmarlo.`);
+          location.hash = `#admin/expedientes/${newId}`;
+          return;
+        }
         addExpedienteCambioLog(newExpediente, {
           tipo: "Alta de expediente", suministro: "General", fase: 0,
           titulo: isRoleAdmin ? `SOFEIN crea el estudio para ${cliente}` : `${cliente} solicita el estudio`,
