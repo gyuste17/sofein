@@ -10234,3 +10234,30 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
   color: var(--entity-muted);
   background: rgba(100, 116, 139, 0.12);
 }
+/* Contrato del suministro (fase 3 del Estudio) */
+.contract-card { margin: 14px 0 18px; }
+.contract-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; margin: 12px 0 10px; }
+.contract-block { min-width: 0; padding: 10px 12px; border: 1px solid var(--entity-line); border-radius: 10px; background: var(--entity-panel); }
+.contract-dl { margin: 6px 0 0; display: grid; gap: 4px; }
+.contract-dl > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px; font-size: 0.78rem; }
+.contract-dl dt { color: var(--entity-muted); }
+.contract-dl dd { margin: 0; color: var(--entity-text); font-weight: 600; overflow-wrap: anywhere; }
+.contract-list { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 0.78rem; color: var(--entity-text); }
+.contract-list li { display: flex; align-items: flex-start; gap: 6px; }
+.contract-list li svg { flex-shrink: 0; margin-top: 2px; color: var(--entity-accent); }
+.contract-empty { margin: 6px 0 0; font-size: 0.76rem; color: var(--entity-muted); }
+.contract-signers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 6px; }
+.incident-signer-card.is-manager { background: transparent; border-style: dashed; }
+.contract-sign-check { display: flex; align-items: flex-start; gap: 6px; font-size: 0.72rem; color: var(--entity-muted); margin-top: 4px; }
+.contract-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--entity-line); }
+.contract-foot p { margin: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--entity-muted); flex-wrap: wrap; }
+.contract-foot code { font-size: 0.7rem; }
+.contract-prv-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 4px; color: var(--entity-text); }
+.send-xp-option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--entity-line); border-radius: 10px; cursor: pointer; }
+.send-xp-option span { display: grid; gap: 2px; }
+.send-xp-option strong { font-size: 0.84rem; color: var(--entity-text); }
+.send-xp-option small { font-size: 0.74rem; color: var(--entity-muted); }
+@media (max-width: 760px) {
+  .contract-grid, .contract-signers { grid-template-columns: minmax(0, 1fr); }
+  .contract-dl > div { grid-template-columns: 110px minmax(0, 1fr); }
+}

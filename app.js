@@ -783,6 +783,14 @@
       const ph = PHASES[Math.min(x.faseActual ?? 0, PHASES.length - 1)];
       x.faseNombre = `${ph.num}. ${ph.name}`;
     });
+    // Demo de la fase Contrato: SUM-03 (Balasto, H6T4) con contrato enviado a firma a cliente y proveedor
+    const demo = SUMINISTROS.find(x => x.id === "SUM-03");
+    if (demo) {
+      demo.faseActual = CONTRACT_PHASE;
+      demo.faseNombre = `${PHASES[CONTRACT_PHASE].num}. ${PHASES[CONTRACT_PHASE].name}`;
+      demo.proveedor = "IberRail Components, S.L.";
+      demo.contratoDemo = { estado: "pendiente_firmas", generadoFecha: "02 dic 2026" };
+    }
   })();
 
   /* ---------- Catálogos maestros de SOFEIN (Administración) ----------
@@ -2261,6 +2269,10 @@
         if (m.faseSelector === "seleccion_cliente" && !m.seleccionClienteEnviada) out.push({ label: `Elegir a qué proveedores pedir oferta (${s.id})`, go: sel(s) });
         if (m.faseSelector === "comparativa" && !m.adjudicacionConfirmadaCliente) out.push({ label: `Comparar ofertas y elegir proveedor (${s.id})`, go: sel(s) });
       });
+      sums.forEach(s => {
+        const c = (s.faseActual ?? 0) === CONTRACT_PHASE ? ensureSuministroContrato(exp, s) : null;
+        if (c && c.estado === "pendiente_firmas" && !c.firmas.cliente) out.push({ label: `Firmar el contrato ${c.codigo} (${s.id})`, go: `${base}?sumId=${s.id}` });
+      });
       return out;
     }
     if (role === "proveedor") {
@@ -2282,6 +2294,14 @@
     });
     const docsRev = getReachedDeliverables(exp).filter(d => d.state === "review");
     if (docsRev.length) out.push({ label: `Validar ${plural(docsRev.length, "documento", "documentos")} en revisión`, go: `${base}?tab=deliverables` });
+    sums.forEach(s => {
+      if ((s.faseActual ?? 0) !== CONTRACT_PHASE || (s.estado && s.estado !== "activo")) return;
+      const c = ensureSuministroContrato(exp, s);
+      if (!c) return;
+      if (c.estado === "borrador") out.push({ label: `Preparar y enviar a firma el contrato (${s.id})`, go: `${base}?sumId=${s.id}` });
+      else if (isContratoFirmado(c)) out.push({ label: `Contrato firmado: enviar ${s.id} a expediente`, go: `${base}?sumId=${s.id}` });
+      else out.push({ label: `Contrato ${c.codigo} esperando la firma del ${contratoFirmasPendientes(c).map(p => CONTRACT_PARTY_LABEL[p].toLowerCase()).join(" y del ")} (${s.id})`, go: `${base}?sumId=${s.id}` });
+    });
     sums.forEach(s => {
       const m = s.matching;
       if ((s.faseActual ?? exp.faseActual) !== 1 || s.estado !== "activo" && s.estado) return;
@@ -2620,8 +2640,18 @@
           const st = getQuoteEstado(m, SELECTOR_MY_PROVIDER_ID);
           return st === "pendiente" || (m.cotizaciones[SELECTOR_MY_PROVIDER_ID] || {}).validacion === "devuelta";
         });
-        if (!pend.length) return "";
-        return `
+        const ctrPend = getProveedorContratos().filter(x => !x.c.firmas.proveedor);
+        const ctrBanner = ctrPend.length ? `
+          <div class="provider-request-banner">
+            ${icon("shield", 18)}
+            <div>
+              <strong>${ctrPend.length === 1 ? "Tienes un contrato pendiente de firma" : `Tienes ${ctrPend.length} contratos pendientes de firma`}</strong>
+              <p>${ctrPend.map(x => `${escHTML(x.c.codigo)} · ${escHTML(x.sum.tipo)} (${x.sum.id})`).join(" · ")}</p>
+            </div>
+            <button class="admin-primary-button" type="button" data-go="#proveedor/cotizaciones">${icon("file", 13)} Revisar y firmar</button>
+          </div>` : "";
+        if (!pend.length) return ctrBanner;
+        return ctrBanner + `
           <div class="provider-request-banner">
             ${icon("inbox", 18)}
             <div>
@@ -3807,6 +3837,338 @@
     return m;
   }
 
+  /* ============================================================
+     CONTRATO DEL SUMINISTRO (fase 3 del Estudio · SPEC_ESTUDIO_EXPEDIENTE §5 y §6)
+     No convencional: un contrato cliente–proveedor; firman cliente y proveedor, SOFEIN figura
+     como gestor del proceso y no firma. Sin todas las firmas el suministro no pasa a expediente.
+     ============================================================ */
+  const CONTRACT_PARTY_LABEL = { cliente: "Cliente", proveedor: "Proveedor", sofein: "SOFEIN" };
+
+  function getSumDelivMap(exp, sum) {
+    const many = SUMINISTROS.filter(s => s.expId === exp.id).length > 1;
+    return many ? ensureSuministroDeliverables(exp, sum) : exp.deliverables;
+  }
+
+  function buildContratoFromSuministro(exp, sum) {
+    const m = ensureSuministroMatching(exp, sum);
+    const winner = DIRECTORIO_PROVEEDORES.find(p => p.nombre === (m.proveedorAdjudicado || sum.proveedor)) || null;
+    const q = (winner && m.cotizaciones[winner.id]) || null;
+    const cli = DIRECTORIO_CLIENTES.find(c => exp.cliente && exp.cliente.includes(String(c.nombre).split(",")[0])) || null;
+    const delivMap = getSumDelivMap(exp, sum);
+    const adjuntos = (delivMap[0] || []).filter(d => d.file).map(d => d.name);
+    const precioTotal = q && q.precioTotal ? q.precioTotal : parseBudgetNumber(sum.presupuesto);
+    return {
+      codigo: `CTR-${exp.id.replace(/^SFN-\d{4}-/, "")}-${sum.num || sum.id.replace(/\D/g, "")}`,
+      proceso: exp.proceso || "no_convencional",
+      estado: "borrador",
+      partes: {
+        cliente: { nombre: exp.cliente, cif: cli ? cli.cif : "" },
+        proveedor: { nombre: winner ? winner.nombre : sum.proveedor, cif: winner ? winner.cif : "" }
+      },
+      caracteristicas: {
+        tipo: sum.tipo,
+        subtipo: sum.subtipo || "",
+        descripcion: sum.descripcion || sum.especificaciones || "",
+        unidades: sum.unidades || ""
+      },
+      acuerdo: {
+        precioTotal,
+        precioUnitario: q && q.precioUnitario ? q.precioUnitario : (precioTotal && getSumUnidadesNum(sum) ? Math.round(precioTotal / getSumUnidadesNum(sum) * 100) / 100 : 0),
+        fechaEntregaIso: (q && q.fechaEntregaIso) || sum.fechaEntregaIso || "",
+        condicionesPago: (q && q.condicionesPago) || (winner && winner.condicionesPago) || "Según acuerdo marco",
+        garantia: "Garantía técnica y trazabilidad del fabricante según el acuerdo marco"
+      },
+      adjuntos,
+      cumplimientos: (m.requisitosExigidosCliente && m.requisitosExigidosCliente.length ? m.requisitosExigidosCliente : (q && q.conformidades) || []).slice(),
+      firmas: { cliente: null, proveedor: null },
+      generadoFecha: null,
+      hash: null
+    };
+  }
+
+  // Contrato del suministro. Si el suministro ya pasó a expediente (datos antiguos), se da por firmado.
+  function ensureSuministroContrato(exp, sum) {
+    if (!sum) return null;
+    if (sum.contrato) return sum.contrato;
+    if ((sum.faseActual ?? 0) < CONTRACT_PHASE) return null;
+    const c = buildContratoFromSuministro(exp, sum);
+    if (sum.contratoDemo) {
+      Object.assign(c, sum.contratoDemo);
+      const delivMap = getSumDelivMap(exp, sum);
+      if (!delivMap[CONTRACT_PHASE]) delivMap[CONTRACT_PHASE] = [];
+      delivMap[CONTRACT_PHASE].push({ name: `Contrato ${c.codigo}`, reqDate: c.generadoFecha, owner: "SOFEIN", state: "review", format: "PDF", file: `${c.codigo}.pdf`, date: c.generadoFecha, visibleTo: ["admin", "cliente", "proveedor"], notes: "Pendiente de las firmas de cliente y proveedor" });
+    }
+    if ((sum.faseActual ?? 0) > CONTRACT_PHASE) {
+      c.estado = "firmado";
+      c.generadoFecha = "17 jun 2026";
+      c.firmas.cliente = { fecha: "18 jun 2026, 11:20", usuario: `Firma digital · ${exp.cliente}` };
+      c.firmas.proveedor = { fecha: "18 jun 2026, 12:05", usuario: `Firma digital · ${c.partes.proveedor.nombre}` };
+      c.hash = "sha256-" + (exp.id + sum.id).replace(/\W/g, "").toLowerCase().padEnd(24, "0");
+    }
+    sum.contrato = c;
+    return c;
+  }
+
+  const contratoFirmantes = c => ["cliente", "proveedor"]; // no convencional (B). El convencional (A) llega en el bloque 4.
+  const contratoFirmasPendientes = c => contratoFirmantes(c).filter(p => !c.firmas[p]);
+  const isContratoFirmado = c => !!c && c.estado === "firmado" && contratoFirmasPendientes(c).length === 0;
+
+  function renderContratoHTML(exp, sum, { inModal = false } = {}) {
+    const c = ensureSuministroContrato(exp, sum);
+    const role = activeRole;
+    const isAdmin = role === "admin";
+    if (!c) return "";
+    const firmado = isContratoFirmado(c);
+    const pend = contratoFirmasPendientes(c);
+    const estadoPill = c.estado === "borrador"
+      ? `<span class="entity-status pending"><i></i>Borrador · sin enviar a firma</span>`
+      : firmado
+        ? `<span class="entity-status complete"><i></i>Firmado por las partes</span>`
+        : `<span class="entity-status review"><i></i>Pendiente de firma (${pend.map(p => CONTRACT_PARTY_LABEL[p].toLowerCase()).join(" y ")})</span>`;
+    const signerBox = party => {
+      const f = c.firmas[party];
+      const canSign = c.estado === "pendiente_firmas" && !f && role === party;
+      return `
+        <div class="incident-signer-card">
+          <div class="incident-signer-head">
+            <span class="incident-signer-role">${CONTRACT_PARTY_LABEL[party]} · ${escHTML(c.partes[party].nombre)}</span>
+            ${f ? `<span class="incident-signer-status signed">${icon("check", 13)} Firmado</span>`
+                : `<span class="incident-signer-status pending">${icon("alert", 13)} ${c.estado === "borrador" ? "Sin enviar" : "Pendiente"}</span>`}
+          </div>
+          ${f ? `
+            <div class="incident-signer-user" title="${escHTML(f.usuario)}">${escHTML(f.usuario)}</div>
+            <div class="incident-signer-date">${escHTML(f.fecha)}</div>
+          ` : canSign ? `
+            <label class="contract-sign-check"><input type="checkbox" data-contract-sign-check="${sum.id}"> He leído el contrato y acepto sus condiciones</label>
+            <button class="admin-primary-button" type="button" data-contract-sign="${party}" data-exp-id="${exp.id}" data-sum-id="${sum.id}" style="padding:5px 10px;font-size:0.74rem;margin-top:4px">
+              ${icon("check", 12)} Firmar contrato
+            </button>
+          ` : `<div class="incident-signer-user" style="color:var(--entity-muted);font-style:italic">${c.estado === "borrador" ? "Se firma cuando SOFEIN envíe el contrato" : "Pendiente de firma"}</div>`}
+        </div>`;
+    };
+    const fechaEntrega = c.acuerdo.fechaEntregaIso ? formatIsoDateEs(c.acuerdo.fechaEntregaIso) : "Por acordar";
+    const xpExists = SUMINISTROS.some(x => x.expId === exp.id && x.id !== sum.id && sumPageOf(x, exp) === "expediente");
+    return `
+      <section class="incident-card contract-card ${firmado ? "is-consolidated" : "is-pending-signs"}" id="contractCard-${sum.id}">
+        <div class="incident-card-top">
+          <div>
+            <div class="incident-card-meta">
+              <span class="incident-chip-id">${escHTML(c.codigo)}</span>
+              <span class="dossier-chip" style="font-size:0.68rem">${icon("box", 11)} ${sum.id} · ${escHTML(sum.tipo)}</span>
+              ${estadoPill}
+            </div>
+            <div class="incident-card-title">
+              <h3>Contrato de suministro</h3>
+              <p>Entre <b>${escHTML(c.partes.cliente.nombre)}</b> y <b>${escHTML(c.partes.proveedor.nombre)}</b> · SOFEIN Digital figura como gestor del proceso y no firma${c.generadoFecha ? ` · Enviado a firma el ${escHTML(c.generadoFecha)}` : ""}</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="contract-grid">
+          <div class="contract-block">
+            <span class="reg-section-label">Características del suministro</span>
+            <dl class="contract-dl">
+              <div><dt>Tipo</dt><dd>${escHTML(c.caracteristicas.tipo)}${c.caracteristicas.subtipo ? ` › ${escHTML(c.caracteristicas.subtipo)}` : ""}</dd></div>
+              ${c.caracteristicas.descripcion ? `<div><dt>Descripción</dt><dd>${escHTML(c.caracteristicas.descripcion)}</dd></div>` : ""}
+              <div><dt>Unidades</dt><dd>${escHTML(c.caracteristicas.unidades || "—")}</dd></div>
+            </dl>
+          </div>
+          <div class="contract-block">
+            <span class="reg-section-label">Acuerdo de pedido</span>
+            <dl class="contract-dl">
+              <div><dt>Precio total</dt><dd>${c.acuerdo.precioTotal ? formatEuro(c.acuerdo.precioTotal) : "Por acordar"}</dd></div>
+              <div><dt>Precio unitario</dt><dd>${c.acuerdo.precioUnitario ? formatEuroUnit(c.acuerdo.precioUnitario) : "—"}</dd></div>
+              <div><dt>Entrega acordada</dt><dd>${escHTML(fechaEntrega)}</dd></div>
+              <div><dt>Condiciones de pago</dt><dd>${escHTML(c.acuerdo.condicionesPago)}</dd></div>
+              <div><dt>Garantía</dt><dd>${escHTML(c.acuerdo.garantia)}</dd></div>
+            </dl>
+          </div>
+          <div class="contract-block">
+            <span class="reg-section-label">Adjuntos del suministro</span>
+            ${c.adjuntos.length ? `<ul class="contract-list">${c.adjuntos.map(a => `<li>${icon("file", 12)} ${escHTML(a)}</li>`).join("")}</ul>` : `<p class="contract-empty">Sin adjuntos en el alcance.</p>`}
+          </div>
+          <div class="contract-block">
+            <span class="reg-section-label">Cumplimientos elegidos por el cliente</span>
+            ${c.cumplimientos.length ? `<ul class="contract-list">${c.cumplimientos.map(a => `<li>${icon("shield", 12)} ${escHTML(a)}</li>`).join("")}</ul>` : `<p class="contract-empty">Sin cumplimientos adicionales.</p>`}
+          </div>
+        </div>
+
+        <span class="reg-section-label" style="margin-top:4px">Firmas</span>
+        <div class="incident-signers-grid contract-signers">
+          ${contratoFirmantes(c).map(signerBox).join("")}
+          <div class="incident-signer-card is-manager">
+            <div class="incident-signer-head">
+              <span class="incident-signer-role">Gestor del proceso · SOFEIN Digital</span>
+              <span class="incident-signer-status">${icon("info", 13)} No firma</span>
+            </div>
+            <div class="incident-signer-user" style="color:var(--entity-muted)">Prepara el contrato y custodia las firmas</div>
+          </div>
+        </div>
+
+        ${!inModal ? `
+          <div class="contract-foot">
+            ${firmado
+              ? `<p>${icon("check", 13)} Contrato firmado${c.hash ? ` · <code title="Sello de integridad">${escHTML(c.hash.slice(0, 22))}…</code>` : ""}. ${sumPageOf(sum, exp) === "expediente" ? "El suministro ya está en Expedientes." : isAdmin ? "Ya se puede enviar el suministro a expediente." : "SOFEIN enviará el suministro a expediente."}</p>`
+              : `<p>${icon("lock", 13)} El suministro no puede pasar a expediente hasta que ${pend.length > 1 ? "firmen" : "firme"} ${pend.map(p => `el ${CONTRACT_PARTY_LABEL[p].toLowerCase()}`).join(" y ")}.</p>`}
+            ${isAdmin && c.estado === "borrador" ? `
+              <button class="admin-primary-button" type="button" data-contract-generate="${sum.id}" data-exp-id="${exp.id}">${icon("file", 14)} Enviar contrato a firma</button>
+            ` : ""}
+            ${isAdmin && firmado && sumPageOf(sum, exp) === "estudio" ? `
+              <button class="admin-primary-button" type="button" data-contract-send="${sum.id}" data-exp-id="${exp.id}">${icon("folder", 14)} Enviar a expediente${xpExists ? "" : " (nuevo)"}</button>
+            ` : ""}
+          </div>
+        ` : ""}
+      </section>`;
+  }
+
+  // Abre el modal del contrato (el proveedor firma desde Cotizaciones, sin ver la página de Estudios)
+  function openContratoModal(expId, sumId) {
+    const exp = getActiveExpediente(expId);
+    const sum = SUMINISTROS.find(s => s.id === sumId);
+    const modalWrap = document.getElementById("modalContainer");
+    if (!modalWrap || !exp || !sum) return;
+    modalWrap.innerHTML = `
+      <div class="procurement-modal-backdrop" id="contractModalBackdrop">
+        <div class="procurement-modal" style="width:min(860px,100%)">
+          <div class="procurement-modal-head">
+            <div><h3>Contrato de suministro · ${escHTML(sum.id)} ${escHTML(sum.tipo)}</h3></div>
+            <button type="button" id="closeContractModalBtn" aria-label="Cerrar">×</button>
+          </div>
+          <div class="procurement-modal-body">${renderContratoHTML(exp, sum, { inModal: true })}</div>
+        </div>
+      </div>`;
+    const close = () => { modalWrap.innerHTML = ""; };
+    document.getElementById("closeContractModalBtn")?.addEventListener("click", close);
+    document.getElementById("contractModalBackdrop")?.addEventListener("click", e => { if (e.target.id === "contractModalBackdrop") close(); });
+    bindContratoEvents(modalWrap, () => { close(); renderApp(); });
+  }
+
+  // Pasa un suministro con contrato firmado del Estudio a un expediente (§6). Por defecto se añade
+  // al expediente que ya tenga el Estudio; si se elige «nuevo», recibe otro número de expediente.
+  function sendSuministroToExpediente(exp, sum, mode = "mismo") {
+    const xpSums = SUMINISTROS.filter(x => x.expId === exp.id && x.id !== sum.id && sumPageOf(x, exp) === "expediente");
+    const nums = xpSums.map(x => x.expedienteNum || 1);
+    sum.expedienteNum = !xpSums.length ? 1 : mode === "nuevo" ? Math.max(...nums) + 1 : (nums[0] || 1);
+    sum.faseActual = EXP_FIRST_PHASE;
+    sum.faseNombre = `${PHASES[EXP_FIRST_PHASE].num}. ${PHASES[EXP_FIRST_PHASE].name}`;
+    if (sum.proveedor === "Por determinar" && sum.contrato) sum.proveedor = sum.contrato.partes.proveedor.nombre;
+    exp.faseActual = Math.max(exp.faseActual ?? 0, EXP_FIRST_PHASE);
+    const delivMap = getSumDelivMap(exp, sum);
+    if (!delivMap[EXP_FIRST_PHASE] || !delivMap[EXP_FIRST_PHASE].length) {
+      delivMap[EXP_FIRST_PHASE] = [
+        { name: "Plan de fabricación y programa de ensayos", reqDate: "Hoy", owner: "Proveedor", state: "pending", format: "PDF", file: null, date: "Pendiente", visibleTo: ["admin", "cliente", "proveedor"], notes: "Primer entregable del pedido" }
+      ];
+    }
+    const code = sum.expedienteNum > 1 ? `${exp.id}-${sum.expedienteNum}` : exp.id;
+    addExpedienteCambioLog(exp, {
+      tipo: "Paso a expediente", suministro: sum.id, fase: EXP_FIRST_PHASE,
+      titulo: `${sum.id} pasa del Estudio al expediente ${code}${!xpSums.length ? " (se abre el expediente)" : mode === "nuevo" ? " (expediente nuevo)" : ""}`,
+      detalle: `Contrato ${sum.contrato ? sum.contrato.codigo : ""} firmado por las partes.`
+    });
+    pushAutoNotice({
+      exp, sumId: sum.id, roles: ["cliente", "proveedor"], categoria: "Expediente", tagClass: "complete",
+      titulo: `${sum.id} (${sum.tipo}) entra en el expediente ${code}`,
+      descripcion: "Contrato firmado. Empieza la gestión del pedido.", accion: "Ver expediente", tab: "deliverables"
+    });
+    return code;
+  }
+
+  function openSendToExpedienteModal(expId, sumId) {
+    const exp = getActiveExpediente(expId);
+    const sum = SUMINISTROS.find(s => s.id === sumId);
+    const modalWrap = document.getElementById("modalContainer");
+    if (!modalWrap || !exp || !sum) return;
+    const xpSums = SUMINISTROS.filter(x => x.expId === exp.id && x.id !== sum.id && sumPageOf(x, exp) === "expediente");
+    const doSend = mode => {
+      const code = sendSuministroToExpediente(exp, sum, mode);
+      modalWrap.innerHTML = "";
+      showToast(`✓ ${sum.id} enviado al expediente ${code}.`);
+      const stillInStudy = SUMINISTROS.some(x => x.expId === exp.id && sumPageOf(x, exp) === "estudio" && x.estado !== "cerrado");
+      if (!stillInStudy) { location.hash = `#admin/expedientes/${exp.id}?sumId=${sum.id}`; return; }
+      activeDossierSuministroId = null; lastOpenedExpId = null; renderApp();
+    };
+    if (!xpSums.length) { doSend("mismo"); return; } // el primero abre el expediente
+    const n = new Set(xpSums.map(x => x.expedienteNum || 1)).size;
+    modalWrap.innerHTML = `
+      <div class="procurement-modal-backdrop" id="sendXpBackdrop">
+        <div class="procurement-modal" style="width:min(520px,100%)">
+          <div class="procurement-modal-head">
+            <div><h3>Enviar ${escHTML(sum.id)} a expediente</h3></div>
+            <button type="button" id="closeSendXpBtn" aria-label="Cerrar">×</button>
+          </div>
+          <div class="procurement-modal-body" style="gap:10px">
+            <label class="send-xp-option"><input type="radio" name="sendXpMode" value="mismo" checked>
+              <span><strong>Añadir al expediente ${escHTML(exp.id)}</strong><small>${xpSums.length} ${xpSums.length === 1 ? "suministro" : "suministros"} ya en gestión del pedido${n > 1 ? ` (${n} expedientes)` : ""}. Opción habitual.</small></span></label>
+            <label class="send-xp-option"><input type="radio" name="sendXpMode" value="nuevo">
+              <span><strong>Abrir un expediente nuevo</strong><small>Mismo código del estudio con sufijo (${escHTML(exp.id)}-${Math.max(...xpSums.map(x => x.expedienteNum || 1)) + 1}).</small></span></label>
+          </div>
+          <div class="procurement-modal-footer">
+            <button class="admin-quiet-button" type="button" id="cancelSendXpBtn">Cancelar</button>
+            <button class="admin-primary-button" type="button" id="confirmSendXpBtn">${icon("folder", 14)} Enviar a expediente</button>
+          </div>
+        </div>
+      </div>`;
+    const close = () => { modalWrap.innerHTML = ""; };
+    document.getElementById("closeSendXpBtn")?.addEventListener("click", close);
+    document.getElementById("cancelSendXpBtn")?.addEventListener("click", close);
+    document.getElementById("sendXpBackdrop")?.addEventListener("click", e => { if (e.target.id === "sendXpBackdrop") close(); });
+    document.getElementById("confirmSendXpBtn")?.addEventListener("click", () => {
+      const mode = (modalWrap.querySelector('input[name="sendXpMode"]:checked') || {}).value || "mismo";
+      doSend(mode);
+    });
+  }
+
+  function bindContratoEvents(root = document, after = () => renderApp()) {
+    root.querySelectorAll("[data-contract-generate]").forEach(btn => btn.addEventListener("click", () => {
+      const exp = getActiveExpediente(btn.dataset.expId);
+      const sum = SUMINISTROS.find(s => s.id === btn.dataset.contractGenerate);
+      const c = ensureSuministroContrato(exp, sum);
+      if (!c) return;
+      Object.assign(c, buildContratoFromSuministro(exp, sum), { estado: "pendiente_firmas", generadoFecha: todayDocDate() });
+      const delivMap = getSumDelivMap(exp, sum);
+      if (!delivMap[CONTRACT_PHASE]) delivMap[CONTRACT_PHASE] = [];
+      delivMap[CONTRACT_PHASE] = delivMap[CONTRACT_PHASE].filter(d => d.name !== "Contrato del suministro");
+      delivMap[CONTRACT_PHASE].push({ name: `Contrato ${c.codigo}`, reqDate: todayDocDate(), owner: "SOFEIN", state: "review", format: "PDF", file: `${c.codigo}.pdf`, date: todayDocDate(), visibleTo: ["admin", "cliente", "proveedor"], notes: "Pendiente de las firmas de cliente y proveedor" });
+      addExpedienteCambioLog(exp, { tipo: "Contrato", suministro: sum.id, fase: CONTRACT_PHASE, titulo: `SOFEIN envía a firma el contrato ${c.codigo}` });
+      pushAutoNotice({ exp, sumId: sum.id, roles: ["cliente"], categoria: "Contrato", titulo: `Contrato ${c.codigo} pendiente de tu firma`, descripcion: `Revisa y firma el contrato del suministro ${sum.id} (${sum.tipo}).`, accion: "Firmar contrato", tab: "deliverables" });
+      pushAutoNotice({ exp, sumId: sum.id, roles: ["proveedor"], categoria: "Contrato", titulo: `Contrato ${c.codigo} pendiente de tu firma`, descripcion: `Revisa y firma el contrato del suministro ${sum.id} (${sum.tipo}).`, accion: "Firmar contrato", ruta: "cotizaciones" });
+      showToast(`✓ Contrato ${c.codigo} enviado a firma al cliente y al proveedor.`);
+      after();
+    }));
+    root.querySelectorAll("[data-contract-sign]").forEach(btn => btn.addEventListener("click", () => {
+      const party = btn.dataset.contractSign;
+      const exp = getActiveExpediente(btn.dataset.expId);
+      const sum = SUMINISTROS.find(s => s.id === btn.dataset.sumId);
+      const c = ensureSuministroContrato(exp, sum);
+      if (!c || activeRole !== party || c.firmas[party]) return;
+      const check = root.querySelector(`[data-contract-sign-check="${sum.id}"]`);
+      if (check && !check.checked) { showToast("Marca la casilla para confirmar que has leído el contrato."); return; }
+      const now = `${todayDocDate()}, ${new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`;
+      c.firmas[party] = { fecha: now, usuario: `Firma digital · ${c.partes[party].nombre}` };
+      addExpedienteCambioLog(exp, { tipo: "Contrato", suministro: sum.id, fase: CONTRACT_PHASE, titulo: `${CONTRACT_PARTY_LABEL[party]} firma el contrato ${c.codigo}` });
+      if (!contratoFirmasPendientes(c).length) {
+        c.estado = "firmado";
+        c.hash = "sha256-" + Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10)).join("");
+        const doc = (getSumDelivMap(exp, sum)[CONTRACT_PHASE] || []).find(d => d.name === `Contrato ${c.codigo}`);
+        if (doc) { doc.state = "complete"; doc.notes = "Firmado por cliente y proveedor"; doc.hash = c.hash; }
+        pushAutoNotice({ exp, sumId: sum.id, roles: ["admin"], categoria: "Contrato", tagClass: "complete", titulo: `Contrato ${c.codigo} firmado`, descripcion: `Cliente y proveedor han firmado. Ya puedes enviar ${sum.id} a expediente.`, accion: "Enviar a expediente", tab: "deliverables" });
+        showToast(`✓ Contrato firmado por las dos partes. SOFEIN ya puede enviar ${sum.id} a expediente.`);
+      } else {
+        pushAutoNotice({ exp, sumId: sum.id, roles: ["admin"], categoria: "Contrato", titulo: `${CONTRACT_PARTY_LABEL[party]} ha firmado el contrato ${c.codigo}`, descripcion: `Falta la firma del ${contratoFirmasPendientes(c).map(p => CONTRACT_PARTY_LABEL[p].toLowerCase()).join(" y del ")}.`, accion: "Ver contrato", tab: "deliverables" });
+        showToast(`✓ Has firmado el contrato ${c.codigo}.`);
+      }
+      after();
+    }));
+    root.querySelectorAll("[data-contract-send]").forEach(btn => btn.addEventListener("click", () => {
+      if (activeRole !== "admin") return;
+      const exp = getActiveExpediente(btn.dataset.expId);
+      const sum = SUMINISTROS.find(s => s.id === btn.dataset.contractSend);
+      if (!isContratoFirmado(ensureSuministroContrato(exp, sum))) { showToast("Faltan firmas: el suministro no puede pasar a expediente."); return; }
+      openSendToExpedienteModal(exp.id, sum.id);
+    }));
+    root.querySelectorAll("[data-contract-open]").forEach(btn => btn.addEventListener("click", () => openContratoModal(btn.dataset.expId, btn.dataset.contractOpen)));
+  }
+
   // Estado de una oferta: pendiente · enviada · rechazada · adjudicada (null si no se pidió)
   function getQuoteEstado(m, prvId) {
     const q = m?.cotizaciones?.[prvId];
@@ -4383,6 +4745,19 @@
   }
 
   // Cotizaciones del proveedor (todas las peticiones recibidas)
+  function getProveedorContratos() {
+    const out = [];
+    SUMINISTROS.forEach(sum => {
+      if ((sum.faseActual ?? 0) !== CONTRACT_PHASE) return;
+      const exp = EXPEDIENTES.find(e => e.id === sum.expId);
+      const c = exp ? ensureSuministroContrato(exp, sum) : null;
+      if (!c || c.estado === "borrador") return;
+      if (!String(c.partes.proveedor.nombre || "").toLowerCase().includes("iberrail")) return;
+      out.push({ exp, sum, c });
+    });
+    return out;
+  }
+
   function renderProveedorCotizacionesView() {
     const rows = [];
     SUMINISTROS.forEach(sum => {
@@ -4394,8 +4769,30 @@
     });
     const order = { pendiente: 0, enviada: 1, adjudicada: 2, rechazada: 3 };
     rows.sort((a, b) => order[a.estado] - order[b.estado]);
+    // Contratos del proveedor (fase Contrato del Estudio): los firma aquí, sin ver la página de Estudios
+    const contratos = getProveedorContratos();
     return `
       <div class="admin-view-head"><div><h1>Cotizaciones</h1></div></div>
+      ${contratos.length ? `
+        <section class="doc-clean-table-card" style="margin-bottom:18px">
+          <div class="contract-prv-head">${icon("shield", 16)} <strong>Contratos</strong></div>
+          <div class="doc-clean-table-wrap">
+            <table class="doc-clean-table quotes-table">
+              <thead><tr><th>Contrato</th><th>Suministro</th><th>Cliente</th><th>Estado</th><th></th></tr></thead>
+              <tbody>
+                ${contratos.map(({ exp, sum, c }) => `
+                  <tr>
+                    <td><span class="dossier-sum-code">${escHTML(c.codigo)}</span></td>
+                    <td><strong>${escHTML(sum.tipo)}</strong><br><small style="color:var(--entity-muted)">${sum.id} · ${escHTML(sum.unidades || "")} uds</small></td>
+                    <td>${escHTML(c.partes.cliente.nombre)}</td>
+                    <td>${c.firmas.proveedor ? (isContratoFirmado(c) ? `<span class="entity-status complete"><i></i>Firmado</span>` : `<span class="entity-status review"><i></i>Firmado por ti · falta el cliente</span>`) : `<span class="entity-status pending"><i></i>Pendiente de tu firma</span>`}</td>
+                    <td><button class="${c.firmas.proveedor ? "admin-quiet-button" : "admin-primary-button"}" type="button" data-contract-open="${sum.id}" data-exp-id="${exp.id}" style="white-space:nowrap">${icon("file", 13)} ${c.firmas.proveedor ? "Ver contrato" : "Revisar y firmar"}</button></td>
+                  </tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ` : ""}
       ${rows.length ? `
         <section class="doc-clean-table-card">
           <div class="doc-clean-table-wrap">
@@ -4885,7 +5282,7 @@
       <div class="procurement-modal-backdrop" id="advanceWarnBackdrop">
         <div class="procurement-modal" style="width:min(520px,100%)">
           <div class="procurement-modal-head">
-            <div><h3>Documentación incompleta en la fase ${phaseIdx + 1}</h3></div>
+            <div><h3>Documentación incompleta en la fase ${PHASES[phaseIdx] ? PHASES[phaseIdx].num + " (" + PHASES[phaseIdx].name + ")" : phaseIdx + 1}</h3></div>
             <button type="button" id="closeAdvanceWarnBtn" aria-label="Cerrar">×</button>
           </div>
           <div class="procurement-modal-body" style="gap:10px">
@@ -5346,11 +5743,15 @@
         <button class="admin-primary-button is-disabled-phase-btn" type="button" disabled title="Debes completar primero la fase ${PHASES[Math.min(activeEntityPhaseActual, PHASES.length - 1)].num} (${PHASES[Math.min(activeEntityPhaseActual, PHASES.length - 1)].name})">
           ${icon("check", 14)} Completar fase
         </button>
-      ` : activeDossierPhase === CONTRACT_PHASE ? `
-        <button class="admin-primary-button" type="button" data-advance-dossier-phase="${exp.id}" title="El suministro sale del Estudio y pasa a Expedientes">
-          ${icon("check", 14)} Completar y pasar a expediente
+      ` : activeDossierPhase === CONTRACT_PHASE ? (currentSum && isContratoFirmado(ensureSuministroContrato(exp, currentSum)) ? `
+        <button class="admin-primary-button" type="button" data-contract-send="${currentSum.id}" data-exp-id="${exp.id}" title="El suministro sale del Estudio y pasa a Expedientes">
+          ${icon("folder", 14)} Enviar a expediente
         </button>
       ` : `
+        <button class="admin-primary-button is-disabled-phase-btn" type="button" disabled title="Sin contrato firmado por las partes el suministro no pasa a expediente">
+          ${icon("lock", 14)} Enviar a expediente
+        </button>
+      `) : `
         <button class="admin-primary-button" type="button" data-advance-dossier-phase="${exp.id}">
           ${icon("check", 14)} Completar fase
         </button>
@@ -5398,6 +5799,13 @@
         </button>
       </div>
     ` : "";
+
+    // 4b. Contrato en la fase 3 del Estudio: bloquea el paso a expediente hasta que firmen las partes
+    const contractAboveMenuHTML = (activeDossierPhase === CONTRACT_PHASE && isStudyPage && !isDestinatario && currentSum) ? (
+      ensureSuministroContrato(exp, currentSum)
+        ? renderContratoHTML(exp, currentSum)
+        : `<div class="selector-above-menu-bar"><div style="display:flex;align-items:center;gap:12px"><span class="selector-above-menu-icon">${icon("lock", 18)}</span><strong style="color:var(--entity-text);font-size:0.88rem">El contrato de ${currentSum.id} se prepara al terminar la fase de Proveedores.</strong></div></div>`
+    ) : "";
 
     // 5. Contenido de la sección activa adaptado al perfil
     const canSeePassportTab = isRoleAdmin || isDestinatario || v.isCompleted;
@@ -6085,6 +6493,7 @@
 
         <!-- 5. Selector y Matching ENCIMA del menú (sólo visible en Fase 2: Proveedores) -->
         ${selectorAboveMenuHTML}
+        ${contractAboveMenuHTML}
 
         ${(isRoleCliente || isRoleProveedor) && activeDossierPhase === PHASES.length - 1 ? `
           <div class="passport-cta-bar ${v.isCompleted ? "is-ready" : ""}">
@@ -6620,7 +7029,7 @@
       return SUMINISTROS.filter(sum => {
         const exp = EXPEDIENTES.find(e => e.id === sum.expId);
         return exp && getQuoteEstado(ensureSuministroMatching(exp, sum), SELECTOR_MY_PROVIDER_ID) === "pendiente";
-      }).length;
+      }).length + getProveedorContratos().filter(x => !x.c.firmas.proveedor).length;
     }
     const player = PLAYERS[role];
     const item = player ? player.nav.find(n => n.id === navId) : null;
@@ -9527,6 +9936,7 @@
   function bindEvents() {
     try {
     bindSugerenciasEvents();
+    bindContratoEvents(document);
     bindEncuestaEvents();
     const crumbsEl = document.getElementById("adminCrumbs");
     if (crumbsEl) crumbsEl.scrollLeft = crumbsEl.scrollWidth;
@@ -11542,6 +11952,10 @@
           ? Math.min(currentSum.faseActual, PHASES.length - 1)
           : Math.min(exp.faseActual, PHASES.length - 1);
         const currentIdx = activeDossierPhase;
+        if (currentIdx === CONTRACT_PHASE && currentSum && !isContratoFirmado(ensureSuministroContrato(exp, currentSum))) {
+          showToast("Sin contrato firmado por las partes el suministro no pasa a expediente.");
+          return;
+        }
         const isAlreadyDone = currentIdx < activeEntityPhaseActual || !!exp.cerrado || (currentSum && currentSum.estado === "cerrado") || (currentIdx === PHASES.length - 1 && (exp.finalizado || (currentSum && currentSum.estado === "finalizado")));
         if (isAlreadyDone) {
           showToast("Esta fase ya está completada.");
