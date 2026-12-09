@@ -2,6 +2,18 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-09 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Cambios de Ángel Plaza (v77)
+
+Documento «Cambios de diseño PANTALLA - USUARIO - 03» (9 dic). Hecho:
+- Fuera la barra de fases del Estudio y la de estado del pedido de Expedientes; las fases del suministro ocupan todo el ancho.
+- Contrato no convencional sin SOFEIN. Columna «Código expediente/estudio» en Suministros.
+- Acta visible para SOFEIN desde Gestión del pedido («se habilitará cuando se haya entregado el pedido»); se habilita en Finalización. Fuera la encuesta de satisfacción.
+- Preselección: solo el cliente marca; SOFEIN ve «Preseleccionado por el cliente» y no puede pedir ofertas hasta que el cliente confirme.
+- Mejora de oferta: SOFEIN escribe lo que se pide al proveedor.
+- Proveedor: Contratos debajo de Cotizaciones como bloque propio; fuera los avisos azules de Mis expedientes.
+- «solicitada para …» en el resumen de creación.
+- Decidido: cerrar suministro a suministro como está (el expediente se completa cuando lo están todos).
+
 ## 2026-12-04 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Bloque 6b: usuarios, visibilidad, proveedor propio (v76)
 
 - F2: «Usuarios y avisos» en el perfil de cliente y proveedor (varias personas, admin de la cuenta, avisos Todos / Solo facturación / Ninguno). SOFEIN lo gestiona desde el botón «Usuarios» del directorio, con el registro de actividad (solo SOFEIN).

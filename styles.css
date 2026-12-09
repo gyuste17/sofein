@@ -10400,3 +10400,10 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .org-users-table { min-width: 760px; }
 .org-users-foot small { white-space: normal; display: block; }
 .org-user-mail { overflow-wrap: normal; word-break: normal; }
+
+/* Ángel 9 dic: las fases del estudio (3) y del expediente (2) ocupan todo el ancho */
+.dossier-stepper.is-full-width { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)) !important; }
+.dossier-stepper.is-full-width > * { width: auto !important; max-width: none !important; min-width: 0; }
+.mejora-sofein-msg { height: auto; min-height: 52px; padding: 7px 10px; resize: vertical; font-size: 0.8rem; width: 100%; }
+.preselected-by-client { display: inline-flex; align-items: center; gap: 4px; }
+.prv-contracts-head { margin-top: 32px; margin-bottom: 14px; }

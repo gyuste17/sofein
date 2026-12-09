@@ -363,6 +363,16 @@ Especificación: `docs/SPEC_ESTUDIO_EXPEDIENTE.md`. Hecho en el front (bloques 1
 - **Directorio**: «Suministros activos» del proveedor (suministros adjudicados no finalizados) y «Expedientes activos» del cliente (con algún suministro en la página Expedientes sin finalizar); vistas o RPC de recuento para SOFEIN, columnas ordenables.
 
 
+
+**Cambios de Ángel Plaza (v77, 9 dic)**
+
+- Sin barra de fases en el Estudio ni barra de estado del pedido en Expedientes. `suministros.estado_pedido` se queda en el modelo (lo actualizan el acta y la finalización), pero no se edita a mano.
+- El acta se habilita cuando el suministro llega a Finalización (antes dependía de «Entregado»). SOFEIN la ve desde Gestión del pedido, deshabilitada.
+- Encuesta de satisfacción retirada: el acta cumple esa función.
+- Contrato no convencional: SOFEIN no figura (solo cliente y proveedor).
+- Preselección (no convencional): solo el cliente marca a qué proveedores pedir cotización; SOFEIN no puede pedir las ofertas hasta `seleccion_cliente_enviada`. RPC `pedir_cotizaciones` lo comprueba.
+- Mejora de oferta: SOFEIN redacta el texto que recibe el proveedor: `mejoras_oferta.mensaje_sofein` (obligatorio al reenviar); el proveedor no ve el mensaje del cliente.
+
 ---
 
 ## 5. Estados y transiciones
