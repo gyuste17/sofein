@@ -2,6 +2,13 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-10 · Claude · rama `claude/project-thread-go0iww` · Ajustes de Ángel por email (v79)
+
+- Preselección: cuando el cliente confirma, SOFEIN ve sus elegidos marcados y puede añadir o quitar proveedores antes de pedir las ofertas (`matching.solicitudSofein` → al emitir, `preseleccionCliente` guarda lo del cliente).
+- Acta: 3 valoraciones obligatorias del cliente (calidad, plazo, servicio), visibles solo para SOFEIN y el cliente. Sustituye a la encuesta.
+- Código interno oculto (`SHOW_INTERNAL_CODE = false`).
+- Barra de estado del pedido: fuera del MVP (acordado con Ángel).
+
 ## 2026-12-10 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Contratos del proveedor en página propia (v78)
 
 - Guillermo aclara el punto de Ángel: Cotizaciones y Contratos del proveedor van en dos páginas, no en dos bloques. Nueva entrada «Contratos» en el menú del proveedor (`#proveedor/contratos`, `renderProveedorContratosView`) con su propio contador de pendientes de firma; el aviso «pendiente de tu firma» del proveedor lleva ahí. Solo afecta al perfil proveedor.

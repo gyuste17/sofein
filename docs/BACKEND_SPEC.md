@@ -373,6 +373,13 @@ Especificación: `docs/SPEC_ESTUDIO_EXPEDIENTE.md`. Hecho en el front (bloques 1
 - Preselección (no convencional): solo el cliente marca a qué proveedores pedir cotización; SOFEIN no puede pedir las ofertas hasta `seleccion_cliente_enviada`. RPC `pedir_cotizaciones` lo comprueba.
 - Mejora de oferta: SOFEIN redacta el texto que recibe el proveedor: `mejoras_oferta.mensaje_sofein` (obligatorio al reenviar); el proveedor no ve el mensaje del cliente.
 
+**Ajustes de Ángel Plaza (v78–v79, 10 dic)**
+
+- Proveedor: Contratos en su propia página (`#proveedor/contratos`), separada de Cotizaciones.
+- Preselección: tras `seleccion_cliente_enviada`, SOFEIN puede ajustar a qué proveedores pide oferta (por defecto, los del cliente). Al pedir las ofertas se guarda `matching.preseleccion_cliente` (lo que eligió el cliente) y la lista final en `proveedores_seleccionados`.
+- Acta de recepción: el cliente valora calidad del material, cumplimiento del plazo y servicio del proveedor (1–5, obligatorio al validar): `actas.valoraciones jsonb {calidad, plazo, servicio}`. RLS: solo SOFEIN y el cliente; el proveedor no lo ve. Sustituye a la encuesta de satisfacción.
+- Código interno oculto en el MVP (flag `SHOW_INTERNAL_CODE`); se trabaja solo con SFN-AAAA-XXXX.
+
 ---
 
 ## 5. Estados y transiciones

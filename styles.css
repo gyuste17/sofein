@@ -10406,3 +10406,12 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .dossier-stepper.is-full-width > * { width: auto !important; max-width: none !important; min-width: 0; }
 .mejora-sofein-msg { height: auto; min-height: 52px; padding: 7px 10px; resize: vertical; font-size: 0.8rem; width: 100%; }
 .preselected-by-client { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Acta: valoraciones del cliente (v79) */
+.acta-ratings { margin-top: 12px; }
+.acta-ratings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 6px; }
+.acta-ratings-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
+.acta-ratings-grid select { height: 38px; }
+.acta-ratings-read { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.acta-ratings-read span { display: flex; flex-direction: column; padding: 6px 12px; border: 1px solid var(--entity-border, #e2e8f0); border-radius: 8px; min-width: 120px; }
+.acta-ratings-read small { color: var(--entity-muted, #64748b); font-size: 0.75rem; }

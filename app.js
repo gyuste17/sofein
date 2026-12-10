@@ -2247,6 +2247,8 @@
     getClientConfirm(exp, key);
     exp.confirmaciones[key] = { estado: "pendiente", fecha: null };
   }
+  // Ángel, 10 dic: oculto en el MVP (se trabaja solo con SFN-AAAA-XXXX); se decidirá con Flor.
+  const SHOW_INTERNAL_CODE = false;
   // Código interno (solo SOFEIN), por suministro: código - ST/XP - producto - cliente - proveedor - estado (1-5)
   function getInternalCode(exp, sum) {
     const strip = v => String(v || "").replace(/-/g, "");
@@ -2502,6 +2504,20 @@
     return sum.acta;
   }
 
+  // Ángel, 10 dic: la encuesta de satisfacción se integra en el acta (una sola entrada del cliente).
+  // Valoraciones 1-5 que solo ven SOFEIN y el cliente; dan a SOFEIN la métrica por cliente y proveedor.
+  const ACTA_VALORACIONES = [
+    { key: "calidad", label: "Calidad del material" },
+    { key: "plazo", label: "Cumplimiento del plazo" },
+    { key: "servicio", label: "Servicio del proveedor" }
+  ];
+  function renderActaValoracionesHTML(a) {
+    const v = a.valoraciones;
+    if (!v || !["admin", "cliente"].includes(activeRole)) return "";
+    const media = (ACTA_VALORACIONES.reduce((t, c) => t + (v[c.key] || 0), 0) / ACTA_VALORACIONES.length).toFixed(1).replace(".", ",");
+    return `<div class="acta-ratings-read">${ACTA_VALORACIONES.map(c => `<span><small>${c.label}</small><strong>${v[c.key]}/5</strong></span>`).join("")}<span><small>Media</small><strong>${media}</strong></span></div>`;
+  }
+
   function renderActaHTML(exp, sum) {
     const role = activeRole;
     const a = sum.acta;
@@ -2532,7 +2548,18 @@
             : `<span class="entity-status review"><i></i>Acta de entrega pendiente</span>`}
         </div>
         ${a.observaciones ? `<p class="acta-obs">${icon("info", 12)} Observaciones del cliente: ${escHTML(a.observaciones)}</p>` : ""}
+        ${renderActaValoracionesHTML(a)}
         ${role === "cliente" && a.estado === "emitida" ? `
+          <div class="acta-ratings">
+            <span class="selector-note-label">Valoración del suministro ${renderVisibilityHint("SOFEIN")}</span>
+            <div class="acta-ratings-grid">
+              ${ACTA_VALORACIONES.map(c => `<label><span>${c.label}</span>
+                <select class="create-exp-input" id="actaVal-${sum.id}-${c.key}">
+                  <option value="">Elige…</option>
+                  ${[5, 4, 3, 2, 1].map(n => `<option value="${n}">${n} · ${["", "Muy mal", "Mal", "Correcto", "Bien", "Muy bien"][n]}</option>`).join("")}
+                </select></label>`).join("")}
+            </div>
+          </div>
           <label class="selector-note-box">
             <span class="selector-note-label">Observaciones (opcional) ${renderVisibilityHint("SOFEIN")}</span>
             <textarea class="create-exp-input" rows="2" maxlength="1000" id="actaObs-${sum.id}" placeholder="Ej: recibido completo; dos palés con embalaje dañado sin afectar al material" style="height:auto;padding:9px 12px;resize:vertical"></textarea>
@@ -2564,7 +2591,14 @@
       const sum = SUMINISTROS.find(s => s.id === btn.dataset.sumId);
       if (!exp || !sum || !sum.acta || sum.acta.estado !== "emitida") return;
       if (!document.getElementById(`actaCheck-${sum.id}`)?.checked) { showToast("Marca la casilla para confirmar la recepción."); return; }
+      const valoraciones = {};
+      for (const c of ACTA_VALORACIONES) {
+        const n = parseInt(document.getElementById(`actaVal-${sum.id}-${c.key}`)?.value || "", 10);
+        if (!n) { showToast(`Valora «${c.label}» antes de validar el acta.`); return; }
+        valoraciones[c.key] = n;
+      }
       const a = sum.acta;
+      a.valoraciones = valoraciones;
       a.estado = "validada";
       a.validadaFecha = todayDocDate();
       a.observaciones = (document.getElementById(`actaObs-${sum.id}`)?.value || "").trim();
@@ -5178,20 +5212,27 @@
       if (matching.faseSelector === "preseleccion") {
         contentHTML = `<div class="reg-empty-card"><p>SOFEIN está buscando proveedores para este suministro.</p><span>Recibirás un aviso cuando puedas preseleccionarlos.</span></div>`;
       } else {
-        const sel = new Set(matching.proveedoresSeleccionadosPorCliente);
+        const sel = new Set(matching.preseleccionCliente || matching.proveedoresSeleccionadosPorCliente);
         const open = matching.faseSelector === "seleccion_cliente";
         const clienteEditable = isRoleCliente && open && !matching.seleccionClienteEnviada;
         const adminEditable = isRoleAdmin && open;
         const preselected = matching.proveedoresPreseleccionadosPorAdmin.map(prvById).filter(Boolean);
+        // Ángel, 10 dic: tras la preselección del cliente, SOFEIN puede ajustar a quién pide oferta
+        const adminAjusta = adminEditable && matching.seleccionClienteEnviada;
+        const solicitud = new Set(matching.solicitudSofein || matching.proveedoresSeleccionadosPorCliente);
         contentHTML = `
           <div class="selector-cards-grid">
             ${preselected.map(prv => renderSelectorProviderCard(prv, sum, `
               ${isRoleCliente ? `<label class="selector-include-check">
                 <input type="checkbox" data-client-select-prv="${prv.id}" ${ref} ${sel.has(prv.id) ? "checked" : ""} ${clienteEditable ? "" : "disabled"} />
                 <span>Pedir cotización</span>
-              </label>` : (sel.has(prv.id) && matching.seleccionClienteEnviada
+              </label>` : `${sel.has(prv.id) && matching.seleccionClienteEnviada
                 ? `<span class="dossier-chip complete preselected-by-client">${icon("check", 12)} Preseleccionado por el cliente</span>`
-                : `<span class="dossier-chip">${matching.seleccionClienteEnviada ? "No preseleccionado por el cliente" : "Pendiente del cliente"}</span>`)}
+                : `<span class="dossier-chip">${matching.seleccionClienteEnviada ? "No preseleccionado por el cliente" : "Pendiente del cliente"}</span>`}
+              ${adminAjusta ? `<label class="selector-include-check">
+                <input type="checkbox" data-admin-request-prv="${prv.id}" ${ref} ${solicitud.has(prv.id) ? "checked" : ""} />
+                <span>Pedir cotización</span>
+              </label>` : ""}`}
             `, isRoleAdmin ? renderPrvNotesHTML(prv, matching, ref, { comentario: open ? "edit" : "read", indicacion: open ? "edit" : "read" })
               : renderPrvNotesHTML(prv, matching, ref, { comentario: "read" }))).join("")}
           </div>
@@ -5207,7 +5248,7 @@
               placeholder: "Ej: indicar el plazo por tramos; incluir transporte y descarga a pie de vía", value: matching.notasAdminProveedores }) : ""}
           ${selectorActionBar(
             "Confirmación de preselección y petición de ofertas",
-            isRoleCliente ? "Se avisará a SOFEIN para que valide la preselección y pida las cotizaciones" : matching.seleccionClienteEnviada ? "Se emitirá la solicitud formal a los proveedores preseleccionados por el cliente" : "Podrás pedir las cotizaciones cuando el cliente confirme su preselección",
+            isRoleCliente ? "Se avisará a SOFEIN para que valide la preselección y pida las cotizaciones" : matching.seleccionClienteEnviada ? "Por defecto se pide oferta a los que eligió el cliente; puedes añadir o quitar proveedores antes de enviar" : "Podrás pedir las cotizaciones cuando el cliente confirme su preselección",
             !open ? `<span class="dossier-chip complete">Ofertas solicitadas</span>`
               : isRoleCliente ? (matching.seleccionClienteEnviada
                 ? `<span class="dossier-chip info">Preselección enviada a SOFEIN</span>`
@@ -6392,7 +6433,7 @@
                       <span>Código de suministro</span>
                       <strong>${s.id}</strong>
                     </div>
-                    ${isRoleAdmin ? `<div class="dossier-sum-meta-row" title="Código interno (solo SOFEIN): código · ST/XP · producto · cliente · proveedor · estado 1-5">
+                    ${isRoleAdmin && SHOW_INTERNAL_CODE ? `<div class="dossier-sum-meta-row" title="Código interno (solo SOFEIN): código · ST/XP · producto · cliente · proveedor · estado 1-5">
                       <span>Código interno</span>
                       <strong class="internal-code">${escHTML(getInternalCode(exp, s))}</strong>
                     </div>` : ""}
@@ -12783,6 +12824,17 @@
       });
     });
 
+    // SOFEIN ajusta la lista de proveedores a los que pide oferta (parte de la preselección del cliente)
+    document.querySelectorAll("[data-admin-request-prv]").forEach(chk => {
+      chk.addEventListener("change", e => {
+        const m = selCtx(chk).matching;
+        const set = new Set(m.solicitudSofein || m.proveedoresSeleccionadosPorCliente);
+        e.target.checked ? set.add(chk.dataset.adminRequestPrv) : set.delete(chk.dataset.adminRequestPrv);
+        m.solicitudSofein = Array.from(set);
+        renderApp();
+      });
+    });
+
     document.getElementById("requestClientQuotesBtn")?.addEventListener("click", e => {
       const c = selCtx(e.currentTarget);
       const m = c.matching;
@@ -12820,6 +12872,12 @@
       const c = selCtx(e.currentTarget);
       const m = c.matching;
       if (!m.seleccionClienteEnviada) { showToast("⚠️ El cliente aún no ha confirmado su preselección"); return; }
+      if (m.solicitudSofein) {
+        if (!m.solicitudSofein.length) { showToast("⚠️ Marca al menos un proveedor al que pedir cotización"); return; }
+        m.preseleccionCliente = [...m.proveedoresSeleccionadosPorCliente];
+        m.proveedoresSeleccionadosPorCliente = [...m.solicitudSofein];
+        delete m.solicitudSofein;
+      }
       if (!m.proveedoresSeleccionadosPorCliente.length) {
         showToast("⚠️ No hay proveedores preseleccionados");
         return;
