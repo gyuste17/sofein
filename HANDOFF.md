@@ -2,6 +2,10 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-10 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Contratos del proveedor en página propia (v78)
+
+- Guillermo aclara el punto de Ángel: Cotizaciones y Contratos del proveedor van en dos páginas, no en dos bloques. Nueva entrada «Contratos» en el menú del proveedor (`#proveedor/contratos`, `renderProveedorContratosView`) con su propio contador de pendientes de firma; el aviso «pendiente de tu firma» del proveedor lleva ahí. Solo afecta al perfil proveedor.
+
 ## 2026-12-09 · Claude · rama `claude/project-thread-go0iww` (PR #1 → `procurement`) · Cambios de Ángel Plaza (v77)
 
 Documento «Cambios de diseño PANTALLA - USUARIO - 03» (9 dic). Hecho:

@@ -10406,4 +10406,3 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .dossier-stepper.is-full-width > * { width: auto !important; max-width: none !important; min-width: 0; }
 .mejora-sofein-msg { height: auto; min-height: 52px; padding: 7px 10px; resize: vertical; font-size: 0.8rem; width: 100%; }
 .preselected-by-client { display: inline-flex; align-items: center; gap: 4px; }
-.prv-contracts-head { margin-top: 32px; margin-bottom: 14px; }

@@ -118,7 +118,8 @@
         { id: "expedientes", label: "Mis expedientes", icon: "folder", count: 2 },
         { id: "avisos", label: "Avisos", icon: "inbox", count: 1 },
         { id: "suministros", label: "Mis suministros", icon: "box", count: 3 },
-        { id: "cotizaciones", label: "Cotizaciones", icon: "file", count: 1 }
+        { id: "cotizaciones", label: "Cotizaciones", icon: "file", count: 1 },
+        { id: "contratos", label: "Contratos", icon: "edit", count: 0 }
       ]
     },
     destinatario: {
@@ -4545,7 +4546,7 @@
         exp, sumId: sum.id, roles: [p], categoria: "Contrato",
         titulo: `${c.titulo} ${c.codigo} pendiente de tu firma`,
         descripcion: `Revisa y firma el contrato del suministro ${sum.id} (${sum.tipo}).`,
-        accion: "Firmar contrato", ...(p === "proveedor" ? { ruta: "cotizaciones" } : { tab: "deliverables" })
+        accion: "Firmar contrato", ...(p === "proveedor" ? { ruta: "contratos" } : { tab: "deliverables" })
       }));
       showToast(`✓ ${c.titulo} ${c.codigo} enviado a firma.`);
       after();
@@ -5471,8 +5472,6 @@
     });
     const order = { pendiente: 0, enviada: 1, adjudicada: 2, rechazada: 3 };
     rows.sort((a, b) => order[a.estado] - order[b.estado]);
-    // Contratos del proveedor (fase Contrato del Estudio): los firma aquí, sin ver la página de Estudios
-    const contratos = getProveedorContratos();
     return `
       <div class="admin-view-head"><div><h1>Cotizaciones</h1></div></div>
       ${rows.length ? `
@@ -5507,9 +5506,16 @@
           </div>
         </section>
       ` : `<div class="reg-empty-card"><p>No tienes peticiones de cotización.</p></div>`}
-      <!-- Ángel, 9 dic: Contratos en su propio bloque, debajo de Cotizaciones -->
+    `;
+  }
+
+  // Contratos del proveedor (fase Contrato del Estudio): los firma aquí, sin ver la página de Estudios.
+  // Ángel/Guillermo, 10 dic: página propia en el menú del proveedor, separada de Cotizaciones.
+  function renderProveedorContratosView() {
+    const contratos = getProveedorContratos();
+    return `
+      <div class="admin-view-head"><div><h1>Contratos</h1></div></div>
       ${contratos.length ? `
-        <div class="admin-view-head prv-contracts-head"><div><h1>Contratos</h1></div></div>
         <section class="doc-clean-table-card">
           <div class="doc-clean-table-wrap">
             <table class="doc-clean-table quotes-table">
@@ -5527,7 +5533,7 @@
             </table>
           </div>
         </section>
-      ` : ""}
+      ` : `<div class="reg-empty-card"><p>No tienes contratos pendientes ni firmados.</p></div>`}
     `;
   }
 
@@ -7778,7 +7784,10 @@
       return SUMINISTROS.filter(sum => {
         const exp = EXPEDIENTES.find(e => e.id === sum.expId);
         return exp && getQuoteEstado(ensureSuministroMatching(exp, sum), SELECTOR_MY_PROVIDER_ID) === "pendiente";
-      }).length + getProveedorContratos().filter(x => !x.c.firmas.proveedor).length;
+      }).length;
+    }
+    if (navId === "contratos") {
+      return getProveedorContratos().filter(x => !x.c.firmas.proveedor).length;
     }
     const player = PLAYERS[role];
     const item = player ? player.nav.find(n => n.id === navId) : null;
@@ -9714,6 +9723,9 @@
     if (section === "cotizaciones") {
       return renderProveedorCotizacionesView();
     }
+    if (section === "contratos") {
+      return renderProveedorContratosView();
+    }
     if (section === "suministros") {
       return renderSuministrosSection("proveedor");
     }
@@ -11129,8 +11141,8 @@
       }
 
       // 10. Cotizaciones (exclusivo de proveedor)
-      if (activeSection === "cotizaciones") {
-        return targetRole === "proveedor" ? `#proveedor/cotizaciones${querySuffix}` : `#${targetRole}/expedientes${querySuffix}`;
+      if (activeSection === "cotizaciones" || activeSection === "contratos") {
+        return targetRole === "proveedor" ? `#proveedor/${activeSection}${querySuffix}` : `#${targetRole}/expedientes${querySuffix}`;
       }
 
       // 11. Preservar sección activa si existe en el menú de navegación del rol de destino
