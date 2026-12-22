@@ -10528,3 +10528,34 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 
 /* 7. Fases legibles sobre el nuevo fondo oscuro */
 [data-theme="dark"] .exp-v2-phase-row[class*="phase-tone-"], [data-theme="dark"] .exp-sum-tooltip-phase[class*="phase-tone-"] { --phase-color: #7fd694; }
+
+/* ============================================================
+   v81 · Crear desde documento
+   ============================================================ */
+.create-doc { display: grid; gap: 10px; border: 1.5px dashed color-mix(in srgb, var(--entity-accent) 45%, transparent); transition: border-color 0.18s ease, background-color 0.18s ease; }
+.create-doc.is-over { border-style: solid; border-color: var(--entity-accent); background-color: color-mix(in srgb, var(--entity-accent) 12%, transparent); }
+.create-doc-drop { display: flex; align-items: center; gap: 14px; }
+.create-doc-icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; color: var(--entity-accent); background: color-mix(in srgb, var(--entity-accent) 14%, transparent); }
+.create-doc-text { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 0.84rem; color: var(--entity-muted); }
+.create-doc-text strong { font-size: 0.98rem; color: var(--entity-text); }
+.create-doc-legal { display: flex; align-items: center; gap: 6px; font-size: 0.74rem; color: var(--entity-muted); }
+.create-doc-legal svg { flex: none; }
+.create-doc-status:empty { display: none; }
+.create-doc-status { display: grid; gap: 8px; font-size: 0.84rem; color: var(--entity-text); }
+.create-doc .create-doc-status p { color: var(--entity-text); font-size: 0.84rem; display: flex; align-items: flex-start; gap: 8px; margin: 0; overflow-wrap: anywhere; }
+.create-doc-status p > svg { flex: none; margin-top: 0.2em; color: var(--entity-accent); }
+.create-doc[data-state="error"] .create-doc-status p { color: #b4432f; }
+[data-theme="dark"] .create-doc[data-state="error"] .create-doc-status p { color: #ff9d8a; }
+.create-doc-avisos { padding: 10px 14px; border-left: 3px solid #e08a1e; border-radius: 6px; background: color-mix(in srgb, #e08a1e 10%, transparent); }
+.create-doc-avisos ul { margin: 4px 0 0; padding-left: 18px; }
+.create-doc-avisos li { margin: 2px 0; overflow-wrap: anywhere; }
+.create-doc-spinner { flex: none; width: 15px; height: 15px; margin-top: 0.12em; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--entity-accent) 30%, transparent); border-top-color: var(--entity-accent); animation: createDocSpin 0.8s linear infinite; }
+@keyframes createDocSpin { to { transform: rotate(360deg); } }
+.create-exp-wrap .is-doc-filled { border-color: var(--entity-accent) !important; box-shadow: 0 0 0 1px var(--entity-accent); }
+@media (min-width: 1240px) { .create-exp-wrap > .create-exp-aside { grid-row: 1 / span 5; } }
+@media (max-width: 560px) {
+  .create-doc-drop { flex-wrap: wrap; }
+  .create-doc-drop .admin-quiet-button { width: 100%; justify-content: center; }
+  .create-doc-text { flex-basis: calc(100% - 60px); }
+}
+@media (prefers-reduced-motion: reduce) { .create-doc-spinner { animation-duration: 2.4s; } }

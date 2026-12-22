@@ -2,6 +2,17 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-22 · Claude · rama `claude/project-thread-b9q3ui` · Reunión con Flor, lote 2: crear desde documento (v81)
+
+**Sin publicar en producción.** En «Nuevo estudio», «Solicitar estudio» y «Nuevo expediente» se puede arrastrar o elegir un PDF, Excel (.xlsx) o Word (.docx) y se rellena el formulario.
+- `documento.js` (navegador): abre Excel y Word sin librerías y saca el texto (las hojas ocultas de Excel no se envían). El PDF va tal cual, máx. 3 MB.
+- `api/leer-documento.js` (función de Vercel, sin dependencias): llama a Gemini y devuelve los datos con un esquema fijo. No guarda ni registra el documento. Comprueba el origen y limita a 12 lecturas cada 10 minutos por IP.
+- Acceso a la IA, sin claves en el código: Vercel AI Gateway con el token del despliegue (exige una tarjeta en la cuenta de Vercel; 5 $ gratis al mes) o, si existe, la variable `GEMINI_API_KEY`.
+- `app.js`: `renderCreateFromDocHTML`, `fillCreateFormFromDoc`, `bindCreateFromDoc`. No pisa lo ya escrito, marca en verde lo rellenado y lista lo que hay que comprobar. El original queda en los adjuntos, visible solo para SOFEIN.
+- `parseBudgetNumber` ya no cuenta los céntimos como euros.
+
+**Pendiente:** activar la IA (tarjeta en Vercel o clave de Gemini) y probar la lectura real con documentos inventados; hasta ahora solo se ha probado con la respuesta simulada. Con usuarios reales: exigir sesión en la función (Supabase) y no usar el nivel gratuito de la API de Gemini, cuyas condiciones no lo permiten en la UE.
+
 ## 2026-12-22 · Claude · rama `claude/project-thread-b9q3ui` · Reunión con Flor, lote 1: estética (v80)
 
 **Sin publicar en producción.** Guillermo dio el «adelante» a los lotes 1 y 2 en versión de prueba.
@@ -11,7 +22,7 @@ Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyect
 - Crear estudio/expediente a dos columnas en pantallas anchas, con resumen y acciones siempre visibles. Sugerencias a todo el ancho.
 - «En licitación» → «En cotización», punto naranja de «Pendiente» alineado, fecha solicitada por defecto a 60 días vista, título «Clientes» o «Proveedores» según la entrada del menú.
 
-**Pendiente (notas del 22 dic):** lote 2 (crear desde documento), lote 3 (crear estudio), lote 4 (catálogos) y lote 5 (lógica). Falta que Guillermo diga cómo se sustituye el margen y los listados de Flor para «Detalle».
+**Pendiente (notas del 22 dic):** lote 3 (crear estudio), lote 4 (catálogos) y lote 5 (lógica). Falta que Guillermo diga cómo se sustituye el margen y los listados de Flor para «Detalle».
 
 ## 2026-12-10 · Claude · rama `claude/project-thread-go0iww` · Ajustes de Ángel por email (v79)
 

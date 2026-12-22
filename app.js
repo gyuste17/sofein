@@ -2194,7 +2194,7 @@
   }
 
   function parseBudgetNumber(str = "") {
-    const digits = String(str).replace(/[^\d]/g, "");
+    const digits = String(str).replace(/,\d{1,2}(?!\d)/, "").replace(/[^\d]/g, ""); // sin céntimos: «783.000,50 €» → 783000
     return digits ? parseInt(digits, 10) : 0;
   }
 
@@ -3949,6 +3949,160 @@
     document.getElementById("confirmReviewCreateBtn")?.addEventListener("click", () => { close(); onConfirm(); });
   }
 
+  /* ---------- Crear desde documento: rellena el formulario con lo que la IA lee en un PDF, Excel o Word ---------- */
+  function renderCreateFromDocHTML(what) {
+    return `
+      <section class="create-exp-card create-doc" id="createFromDoc" data-state="idle">
+        <input type="file" id="createDocInput" accept=".pdf,.docx,.xlsx,.xlsm" hidden />
+        <div class="create-doc-drop">
+          <span class="create-doc-icon" aria-hidden="true">${icon("upload", 22)}</span>
+          <div class="create-doc-text">
+            <strong>Crear desde documento</strong>
+            <span>Arrastra aquí un PDF, Excel o Word y rellenamos el ${what} por ti. Tú lo revisas antes de crearlo.</span>
+          </div>
+          <button type="button" class="admin-quiet-button" id="createDocBtn">Elegir archivo</button>
+        </div>
+        <div class="create-doc-status" id="createDocStatus" role="status" aria-live="polite"></div>
+        <small class="create-doc-legal">${icon("info", 12)} El documento se envía a un servicio de IA para leerlo. En esta fase de pruebas, no uses documentos confidenciales.</small>
+      </section>`;
+  }
+
+  // «Infraestructuras del Norte, S.A.» y «INFRAESTRUCTURAS DEL NORTE SA» son la misma empresa
+  const normalizeCompany = str => String(str || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[.,]/g, "").replace(/\b(s a u|s l u|s a|s l|sau|slu|sa|sl)\s*$/, "").replace(/[^a-z0-9]+/g, " ").trim();
+  function findCompanyByName(list, name) {
+    const n = normalizeCompany(name);
+    if (n.length < 3) return null;
+    return list.find(c => normalizeCompany(c.nombre) === n)
+      || list.find(c => { const m = normalizeCompany(c.nombre); return m.length > 5 && n.length > 5 && (` ${m} `.includes(` ${n} `) || ` ${n} `.includes(` ${m} `)); })
+      || null;
+  }
+
+  function getProductoCatalogMap() {
+    const map = {};
+    getActiveProductos().forEach(p => {
+      const tipo = p.tipo || p.etiqueta || p.nombre;
+      const sub = (p.subtipo || "").trim();
+      if (!map[tipo]) map[tipo] = [];
+      if (sub && sub !== "-" && !map[tipo].includes(sub)) map[tipo].push(sub);
+    });
+    return map;
+  }
+
+  // Vuelca los datos leídos en el formulario. Nunca pisa lo que la persona ya ha escrito.
+  // addRow: añade un lote vacío y devuelve su elemento
+  function fillCreateFormFromDoc(form, datos, addRow) {
+    const isAdmin = activeRole === "admin";
+    const directo = form.dataset.origen === "directo";
+    const avisos = [];
+    const euros = n => `${fmtNumEs(n, Number.isInteger(n) ? 0 : 2, 2)} €`;
+    let filled = 0;
+    const put = (field, value) => {
+      if (!field || value === "" || value === null || value === undefined) return false;
+      field.value = value;
+      if (field.value !== String(value)) return false; // opción que el desplegable no tiene
+      field.classList.add("is-doc-filled");
+      field.addEventListener("input", () => field.classList.remove("is-doc-filled"), { once: true });
+      filled++;
+      return true;
+    };
+    const putIfEmpty = (field, value) => { if (field && !field.value.trim()) put(field, value); };
+
+    putIfEmpty(form.elements.titulo, datos.titulo);
+    putIfEmpty(form.elements.notasExpediente, datos.notas);
+    if (isAdmin) {
+      putIfEmpty(form.elements.destinatarioFinal, datos.destinatario);
+      if (datos.cliente && !form.elements.cliente.dataset.touched) {
+        const cli = findCompanyByName(DIRECTORIO_CLIENTES, datos.cliente);
+        if (cli) put(form.elements.cliente, cli.nombre);
+        else avisos.push(`El cliente «${datos.cliente}» no está en el directorio. Elige el cliente a mano.`);
+      }
+    }
+
+    const wrap = document.getElementById("suministrosContainer");
+    const isBlank = row => !row.querySelector('[name^="suministro_unidades"]').value.trim()
+      && !row.querySelector('[name^="suministro_especificaciones"]').value.trim()
+      && !row.querySelector('[name^="suministro_presupuesto"]').value.trim();
+    (datos.suministros || []).forEach(s => {
+      const blank = Array.from(wrap.querySelectorAll(".suministro-item")).find(isBlank);
+      const row = blank || addRow();
+      const q = name => row.querySelector(`[name^="suministro_${name}"]`);
+      const tipoSel = row.querySelector("[data-sum-tipo]");
+      const subSel = row.querySelector("[data-sum-subtipo]");
+      put(tipoSel, s.tipo);
+      subSel.innerHTML = renderSubtipoOptions(tipoSel.value);
+      put(subSel, s.subtipo);
+      if (s.cantidad) put(q("unidades"), `${fmtNumEs(s.cantidad, 0, 3)} ${s.unidad || "unidades"}`);
+      if (s.importe) put(q("presupuesto"), euros(s.importe));
+      put(q("fecha"), s.fecha);
+      put(q("especificaciones"), s.especificaciones);
+      // Un campo vacío nunca se lee como «revisado»: se dice qué falta
+      const faltan = [!s.cantidad && "la cantidad", !s.fecha && "la fecha"].filter(Boolean);
+      if (faltan.length) avisos.push(`Suministro ${Array.from(wrap.children).indexOf(row) + 1}: el documento no indica ${faltan.join(" ni ")}.${!s.fecha ? " La fecha que ves es la propuesta por defecto." : ""}`);
+      if (directo) {
+        if (s.coste) put(q("coste"), euros(s.coste));
+        const prv = s.proveedor && findCompanyByName(DIRECTORIO_PROVEEDORES, s.proveedor);
+        if (prv) put(q("proveedor"), prv.nombre);
+        else if (s.proveedor) avisos.push(`El proveedor «${s.proveedor}» no está en el directorio. Elígelo a mano.`);
+      }
+    });
+    if (!(datos.suministros || []).length) avisos.push("No se ha encontrado ningún suministro en el documento.");
+    return { filled, avisos: [...avisos, ...(datos.dudas || [])] };
+  }
+
+  function bindCreateFromDoc(form, addRow) {
+    const box = document.getElementById("createFromDoc");
+    if (!box || !form) return;
+    const input = document.getElementById("createDocInput");
+    const btn = document.getElementById("createDocBtn");
+    const status = document.getElementById("createDocStatus");
+    form.elements.cliente?.addEventListener("change", e => { e.target.dataset.touched = "1"; });
+    const setState = (state, html) => { box.dataset.state = state; status.innerHTML = html; };
+
+    const read = async file => {
+      if (box.dataset.state === "loading") return;
+      if (!window.SofeinDocumento) { setState("error", "<p>La lectura de documentos no está disponible aquí.</p>"); return; }
+      btn.disabled = true;
+      setState("loading", `<p><span class="create-doc-spinner" aria-hidden="true"></span> Leyendo «${escHTML(file.name)}»…</p>`);
+      try {
+        const datos = await window.SofeinDocumento.leer(file, getProductoCatalogMap());
+        if (!form.isConnected) return; // ha salido de la página mientras se leía
+        const { filled, avisos } = fillCreateFormFromDoc(form, datos, addRow);
+        // El original queda adjunto; de entrada solo lo ve SOFEIN, porque puede llevar precios
+        const attachBox = form.querySelector('.create-attach[data-attach-scope="general"]');
+        const attached = filled > 0 && addCreateAttachRow(attachBox, file);
+        if (attached) attachBox.querySelectorAll(".create-attach-row:last-child .create-attach-vis input").forEach(i => { i.checked = false; });
+        syncCreateExpSummary();
+        setState(filled ? "done" : "error", `
+          <p>${filled
+            ? `${icon("check", 14)} <span><strong>${filled} ${filled === 1 ? "campo rellenado" : "campos rellenados"}</strong> con «${escHTML(file.name)}», marcados en verde. Revísalos antes de crear.${attached ? ` El documento queda en los adjuntos${activeRole === "admin" ? ", visible solo para SOFEIN" : ""}.` : ""}</span>`
+            : `<span>No hay datos nuevos que rellenar con «${escHTML(file.name)}».</span>`}</p>
+          ${avisos.length ? `<div class="create-doc-avisos"><strong>Comprueba esto</strong><ul>${avisos.map(a => `<li>${escHTML(a)}</li>`).join("")}</ul></div>` : ""}`);
+      } catch (e) {
+        if (!form.isConnected) return;
+        if (!e.esDocumento) console.error(e);
+        setState("error", `<p>${escHTML(e.esDocumento ? e.message : "No se ha podido leer el documento. Rellena los datos a mano.")}</p>`);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    btn.addEventListener("click", () => input.click());
+    input.addEventListener("change", () => { if (input.files[0]) read(input.files[0]); input.value = ""; });
+    // Se puede soltar en cualquier parte del formulario
+    const hasFiles = e => Array.from(e.dataTransfer?.types || []).includes("Files");
+    form.addEventListener("dragover", e => { if (hasFiles(e)) { e.preventDefault(); box.classList.add("is-over"); } });
+    form.addEventListener("dragleave", e => { if (!form.contains(e.relatedTarget)) box.classList.remove("is-over"); });
+    form.addEventListener("drop", e => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      box.classList.remove("is-over");
+      const files = e.dataTransfer.files;
+      if (files.length > 1) showToast("Se lee un documento cada vez: empezamos por el primero.");
+      if (files[0]) read(files[0]);
+    });
+  }
+
   function renderCreateExpedienteView(creatorRole, directo = false) {
     const isRoleAdmin = creatorRole === "admin";
     directo = directo && isRoleAdmin;
@@ -3982,6 +4136,7 @@
       ` : ""}
 
       <form id="createExpedienteFullForm" class="create-exp-wrap" data-origen="${directo ? "directo" : "estudio"}">
+        ${renderCreateFromDocHTML(directo ? "expediente" : "estudio")}
         <!-- Bloque 1: General -->
         <section class="create-exp-card">
           <div class="create-exp-card-head">
@@ -11639,7 +11794,7 @@
       const renumberSuministroRows = () => {
         suministrosWrap.querySelectorAll(".suministro-item-num").forEach((el, i) => { el.textContent = i + 1; });
       };
-      addSuministroBtn.addEventListener("click", () => {
+      const addSuministroRow = () => {
         suministroRowCount++;
         const defaultDate = mainFechaInput ? mainFechaInput.value : getDefaultFechaSolicitada();
         const holder = document.createElement("div");
@@ -11655,7 +11810,10 @@
           renumberSuministroRows();
           syncCreateExpSummary();
         });
-      });
+        return item;
+      };
+      addSuministroBtn.addEventListener("click", addSuministroRow);
+      bindCreateFromDoc(document.getElementById("createExpedienteFullForm"), addSuministroRow);
     }
 
     // Constructor de Expediente: Envío del Formulario (Pantalla 1)
