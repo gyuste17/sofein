@@ -11,7 +11,9 @@ Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyect
 - `app.js`: `renderCreateFromDocHTML`, `fillCreateFormFromDoc`, `bindCreateFromDoc`. No pisa lo ya escrito, marca en verde lo rellenado y lista lo que hay que comprobar. El original queda en los adjuntos, visible solo para SOFEIN.
 - `parseBudgetNumber` ya no cuenta los céntimos como euros.
 
-**Pendiente:** activar la IA (tarjeta en Vercel o clave de Gemini) y probar la lectura real con documentos inventados; hasta ahora solo se ha probado con la respuesta simulada. Con usuarios reales: exigir sesión en la función (Supabase) y no usar el nivel gratuito de la API de Gemini, cuyas condiciones no lo permiten en la UE.
+- IA activada el 22 dic (tarjeta en Vercel) y lectura real probada con documentos inventados. La IA fallaba al multiplicar cantidad por precio unitario: ahora el total lo calcula la función y avisa.
+
+**Pendiente:** Con usuarios reales: exigir sesión en la función (Supabase) y no usar el nivel gratuito de la API de Gemini, cuyas condiciones no lo permiten en la UE.
 
 ## 2026-12-22 · Claude · rama `claude/project-thread-b9q3ui` · Reunión con Flor, lote 1: estética (v80)
 
