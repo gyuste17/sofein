@@ -2,6 +2,12 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-22 · Claude · rama `claude/project-thread-b9q3ui` · Barra de estado también en Estudios (v83)
+
+**Sin publicar en producción.** Pedido por Guillermo.
+- Cada suministro del Estudio muestra su barra (SOFEIN y cliente): Alcance, Búsqueda, Preselección, Cotización, Selección, Contrato, Contrato firmado. En convencional: Alcance, Cotización, Selección, Oferta, Contrato, Contrato firmado.
+- Avanza sola (`getStudyStatus`); no se marca a mano, a diferencia de la del pedido. Las dos comparten `renderStatusBar`.
+
 ## 2026-12-22 · Claude · rama `claude/project-thread-b9q3ui` · Barra de estado del pedido y animaciones (v82)
 
 **Sin publicar en producción.** Pedido por Guillermo tras la reunión con Flor.

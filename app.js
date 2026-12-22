@@ -2612,28 +2612,65 @@
     }));
   }
 
-  function renderOrderStatusBar(exp, sum, role) {
-    if (!sum) return "";
-    const cur = getOrderStateIdx(sum);
-    const closed = sum.estado === "cerrado" || !!exp.cerrado;
-    const done = sum.estado === "finalizado";
-    // SOFEIN marca hasta «Entregado»; «Acta validada» y «Certificado» los ponen el acta y el cierre
-    const canEdit = role === "admin" && !closed && !done && (sum.faseActual ?? 0) < FINAL_PHASE;
+  /* Barra de estado de un suministro, común a Estudios y Expedientes.
+     states: [{ name }] · cur: índice actual · clickable(idx): estados que SOFEIN puede marcar a mano */
+  function renderStatusBar({ key, title, states, cur, sum, exp, done, closed, clickable = () => false, help = "" }) {
     return `
       <div class="order-status-wrap">
-        <span class="exp-v2-label">Estado del pedido · ${escHTML(sum.id)} ${escHTML(sum.tipo)}: <b>${escHTML(ORDER_STATES[cur].name)}</b>${closed ? " · cerrado" : ""}${canEdit ? `<em class="order-status-help">Haz clic en un estado para actualizarlo</em>` : ""}</span>
-        <div class="exp-phase-bar order-status-bar ${closed ? "is-closed" : done ? "is-done" : ""}" role="group" aria-label="Estado del pedido: ${escHTML(ORDER_STATES[cur].name)}" data-order-bar="${sum.id}" data-order-cur="${cur}">
-          ${ORDER_STATES.map((st, idx) => {
+        <span class="exp-v2-label">${title} · ${escHTML(sum.id)} ${escHTML(sum.tipo)}: <b>${escHTML(states[cur].name)}</b>${closed ? " · cerrado" : ""}${help ? `<em class="order-status-help">${help}</em>` : ""}</span>
+        <div class="exp-phase-bar order-status-bar ${closed ? "is-closed" : done ? "is-done" : ""}" role="group" aria-label="${title}: ${escHTML(states[cur].name)}" data-order-bar="${key}" data-order-cur="${cur}">
+          ${states.map((st, idx) => {
             const cls = done || idx < cur ? "is-done" : idx === cur ? (closed ? "is-closed" : "is-current") : "";
-            const clickable = canEdit && idx !== cur && idx <= ORDER_IDX.entregado;
-            const label = `${idx + 1}. ${st.name}${idx === cur && !done ? (closed ? " · cerrado aquí" : " · actual") : cls === "is-done" ? " · hecho" : ""}${clickable ? " · clic para marcarlo" : ""}`;
+            const canClick = idx !== cur && clickable(idx);
+            const label = `${idx + 1}. ${st.name}${idx === cur && !done ? (closed ? " · cerrado aquí" : " · actual") : cls === "is-done" ? " · hecho" : ""}${canClick ? " · clic para marcarlo" : ""}`;
             const inner = `<span>${idx + 1}<i class="order-status-name"> ${escHTML(st.name)}</i></span><em class="exp-phase-tip">${escHTML(label)}</em>`;
-            return clickable
+            return canClick
               ? `<button type="button" class="exp-phase-seg ${cls}" data-order-state="${idx}" data-sum-id="${sum.id}" data-exp-id="${exp.id}" aria-label="${escHTML(label)}">${inner}</button>`
               : `<span class="exp-phase-seg ${cls}" role="img" aria-label="${escHTML(label)}">${inner}</span>`;
           }).join("")}
         </div>
       </div>`;
+  }
+
+  function renderOrderStatusBar(exp, sum, role) {
+    if (!sum) return "";
+    const closed = sum.estado === "cerrado" || !!exp.cerrado;
+    const done = sum.estado === "finalizado";
+    // SOFEIN marca hasta «Entregado»; «Acta validada» y «Certificado» los ponen el acta y el cierre
+    const canEdit = role === "admin" && !closed && !done && (sum.faseActual ?? 0) < FINAL_PHASE;
+    return renderStatusBar({
+      key: `xp-${sum.id}`, title: "Estado del pedido", states: ORDER_STATES, cur: getOrderStateIdx(sum), sum, exp, done, closed,
+      clickable: idx => canEdit && idx <= ORDER_IDX.entregado,
+      help: canEdit ? "Haz clic en un estado para actualizarlo" : ""
+    });
+  }
+
+  /* Estado del suministro dentro del Estudio. No se marca a mano: sale de la fase, del paso del
+     selector de proveedores (mismos nombres) y de las firmas del contrato. */
+  const STUDY_STEP_NAMES = {
+    no_convencional: { preseleccion: "Búsqueda", seleccion_cliente: "Preselección", peticion_cotizaciones: "Cotización", comparativa: "Selección" },
+    convencional: { preseleccion: "Cotización", peticion_cotizaciones: "Selección", oferta_cliente: "Oferta" }
+  };
+  function getStudyStatus(exp, sum) {
+    const steps = getSelectorSteps(exp);
+    const names = STUDY_STEP_NAMES[isConvencional(exp) ? "convencional" : "no_convencional"];
+    const states = ["Alcance", ...steps.map(st => names[st.id]), "Contrato", "Contrato firmado"].map(name => ({ name }));
+    const phase = sum.faseActual ?? 0;
+    const last = states.length - 1;
+    let cur = 0;
+    if (phase === 1) {
+      const m = ensureSuministroMatching(exp, sum);
+      const idx = steps.findIndex(st => st.id === (m || {}).faseSelector);
+      cur = m && m.faseSelector === "adjudicado" ? steps.length : 1 + Math.max(0, idx);
+    } else if (phase > CONTRACT_PHASE) cur = last;
+    else if (phase === CONTRACT_PHASE) cur = areSumContratosFirmados(exp, sum) ? last : last - 1;
+    return { states, cur, done: cur === last };
+  }
+  function renderStudyStatusBar(exp, sum) {
+    if (!sum) return "";
+    const { states, cur, done } = getStudyStatus(exp, sum);
+    const closed = !done && (sum.estado === "cerrado" || !!exp.cerrado);
+    return renderStatusBar({ key: `st-${sum.id}`, title: "Estado del estudio", states, cur, sum, exp, done, closed });
   }
 
   // Cambiar el estado avisa al cliente y al proveedor: se confirma antes, para que un clic suelto no lo haga
@@ -7412,7 +7449,7 @@
             </div>
           </div>
 
-          ${isStudyPage ? "" : renderOrderStatusBar(exp, currentSum, activeRole)}
+          ${isStudyPage ? renderStudyStatusBar(exp, currentSum) : renderOrderStatusBar(exp, currentSum, activeRole)}
 
           <h2 class="dossier-exp-generic-title">${v.tituloGenerico}</h2>
 
