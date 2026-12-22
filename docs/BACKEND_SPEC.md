@@ -366,7 +366,8 @@ Especificación: `docs/SPEC_ESTUDIO_EXPEDIENTE.md`. Hecho en el front (bloques 1
 
 **Cambios de Ángel Plaza (v77, 9 dic)**
 
-- Sin barra de fases en el Estudio ni barra de estado del pedido en Expedientes. `suministros.estado_pedido` se queda en el modelo (lo actualizan el acta y la finalización), pero no se edita a mano.
+- Sin barra de fases en el Estudio.
+- La barra de estado del pedido se quitó aquí y volvió en la v82 (22 dic). SOFEIN edita `suministros.estado_pedido` hasta `entregado` mientras el suministro está en Gestión del pedido; `acta_validada` y `certificado` los ponen el acta y la finalización.
 - El acta se habilita cuando el suministro llega a Finalización (antes dependía de «Entregado»). SOFEIN la ve desde Gestión del pedido, deshabilitada.
 - Encuesta de satisfacción retirada: el acta cumple esa función.
 - Contrato no convencional: SOFEIN no figura (solo cliente y proveedor).

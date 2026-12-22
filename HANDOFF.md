@@ -2,6 +2,14 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-22 · Claude · rama `claude/project-thread-b9q3ui` · Barra de estado del pedido y animaciones (v82)
+
+**Sin publicar en producción.** Pedido por Guillermo tras la reunión con Flor.
+- Vuelve la barra de estado del pedido a Expedientes (`renderOrderStatusBar`), con el nombre de cada estado dentro cuando cabe. SOFEIN marca hasta «Entregado», con confirmación porque avisa a cliente y proveedor; «Acta validada» y «Certificado» los ponen el acta y el cierre.
+- `animaciones.js`: escena de un tren que avanza a la fase siguiente al crear un estudio o expediente, al pasar de fase, al entrar en expediente y al finalizar. La dispara `playMilestones()` comparando con el render anterior, sin tocar cada botón. Se cierra con un clic, una tecla o sola.
+- Detalles: entrada escalonada de tarjetas y filas, marca del menú que se desliza, contadores que laten, ilustración que se dibuja, campos autocompletados que se iluminan, lotes nuevos, ventanas y botones. Todo respeta «reducir movimiento».
+- Corregido: los avisos inferiores desaparecían en cuanto la pantalla se repintaba. Ahora se mantienen.
+
 ## 2026-12-22 · Claude · rama `claude/project-thread-b9q3ui` · Reunión con Flor, lote 2: crear desde documento (v81)
 
 **Sin publicar en producción.** En «Nuevo estudio», «Solicitar estudio» y «Nuevo expediente» se puede arrastrar o elegir un PDF, Excel (.xlsx) o Word (.docx) y se rellena el formulario.

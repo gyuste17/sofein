@@ -2475,10 +2475,10 @@
   const DEMO_ORDER_STATE = { "SUM-01": 1, "SUM-02": 2, "SUM-06": 3, "SUM-07": 1, "SUM-11": 1, "SUM-12": 1 };
   function getOrderStateIdx(sum) {
     if (!sum) return 0;
-    if (typeof sum.estadoPedido === "number") return sum.estadoPedido;
-    if (sum.estado === "finalizado") return ORDER_STATES.length - 1;
-    if ((sum.faseActual ?? 0) >= PHASES.length - 1) return 4;
-    return DEMO_ORDER_STATE[sum.id] ?? 0;
+    if (sum.estado === "finalizado") return ORDER_IDX.certificado;
+    const idx = typeof sum.estadoPedido === "number" ? sum.estadoPedido : DEMO_ORDER_STATE[sum.id] ?? 0;
+    // En Finalización el pedido ya está entregado, aunque nadie lo marcara
+    return (sum.faseActual ?? 0) >= PHASES.length - 1 ? Math.max(idx, ORDER_IDX.entregado) : idx;
   }
   /* ---------- F1 · Acta de recepción (Finalización) ----------
      SOFEIN la genera cuando el pedido está entregado; el cliente la valida. El certificado necesita
@@ -2521,7 +2521,7 @@
   function renderActaHTML(exp, sum) {
     const role = activeRole;
     const a = sum.acta;
-    // Sin barra de estado del pedido (Ángel, 9 dic): el acta se habilita al llegar el suministro a Finalización
+    // El acta se habilita al llegar el suministro a Finalización
     const delivered = (sum.faseActual ?? 0) >= FINAL_PHASE;
     const validada = isActaValidada(exp, sum);
     const ref = `data-exp-id="${exp.id}" data-sum-id="${sum.id}"`;
@@ -2617,18 +2617,50 @@
     const cur = getOrderStateIdx(sum);
     const closed = sum.estado === "cerrado" || !!exp.cerrado;
     const done = sum.estado === "finalizado";
-    const canEdit = role === "admin" && !closed && !done;
+    // SOFEIN marca hasta «Entregado»; «Acta validada» y «Certificado» los ponen el acta y el cierre
+    const canEdit = role === "admin" && !closed && !done && (sum.faseActual ?? 0) < FINAL_PHASE;
     return `
       <div class="order-status-wrap">
-        <span class="exp-v2-label">Estado del pedido · ${escHTML(sum.id)} ${escHTML(sum.tipo)}: <b>${escHTML(ORDER_STATES[cur].name)}</b>${closed ? " · cerrado" : ""}</span>
-        <div class="exp-phase-bar order-status-bar ${closed ? "is-closed" : done ? "is-done" : ""}" role="group" aria-label="Estado del pedido: ${escHTML(ORDER_STATES[cur].name)}">
+        <span class="exp-v2-label">Estado del pedido · ${escHTML(sum.id)} ${escHTML(sum.tipo)}: <b>${escHTML(ORDER_STATES[cur].name)}</b>${closed ? " · cerrado" : ""}${canEdit ? `<em class="order-status-help">Haz clic en un estado para actualizarlo</em>` : ""}</span>
+        <div class="exp-phase-bar order-status-bar ${closed ? "is-closed" : done ? "is-done" : ""}" role="group" aria-label="Estado del pedido: ${escHTML(ORDER_STATES[cur].name)}" data-order-bar="${sum.id}" data-order-cur="${cur}">
           ${ORDER_STATES.map((st, idx) => {
             const cls = done || idx < cur ? "is-done" : idx === cur ? (closed ? "is-closed" : "is-current") : "";
-            const label = `${idx + 1}. ${st.name}${idx === cur && !done ? (closed ? " · cerrado aquí" : " · actual") : cls === "is-done" ? " · hecho" : ""}${canEdit && idx !== cur ? " · clic para marcarlo" : ""}`;
-            return `<button type="button" class="exp-phase-seg ${cls}" ${canEdit ? `data-order-state="${idx}" data-sum-id="${sum.id}" data-exp-id="${exp.id}"` : ""} aria-label="${escHTML(label)}"><span>${idx + 1}</span><em class="exp-phase-tip">${escHTML(label)}</em></button>`;
+            const clickable = canEdit && idx !== cur && idx <= ORDER_IDX.entregado;
+            const label = `${idx + 1}. ${st.name}${idx === cur && !done ? (closed ? " · cerrado aquí" : " · actual") : cls === "is-done" ? " · hecho" : ""}${clickable ? " · clic para marcarlo" : ""}`;
+            const inner = `<span>${idx + 1}<i class="order-status-name"> ${escHTML(st.name)}</i></span><em class="exp-phase-tip">${escHTML(label)}</em>`;
+            return clickable
+              ? `<button type="button" class="exp-phase-seg ${cls}" data-order-state="${idx}" data-sum-id="${sum.id}" data-exp-id="${exp.id}" aria-label="${escHTML(label)}">${inner}</button>`
+              : `<span class="exp-phase-seg ${cls}" role="img" aria-label="${escHTML(label)}">${inner}</span>`;
           }).join("")}
         </div>
       </div>`;
+  }
+
+  // Cambiar el estado avisa al cliente y al proveedor: se confirma antes, para que un clic suelto no lo haga
+  function openOrderStateModal(exp, sum, idx, onConfirm) {
+    const modalWrap = document.getElementById("modalContainer");
+    if (!modalWrap) return;
+    const back = idx < getOrderStateIdx(sum);
+    modalWrap.innerHTML = `
+      <div class="procurement-modal-backdrop" id="orderStateBackdrop">
+        <div class="procurement-modal" style="width:min(460px,100%)">
+          <div class="procurement-modal-head">
+            <div><h3>${back ? "Volver" : "Pasar"} a «${escHTML(ORDER_STATES[idx].name)}»</h3></div>
+            <button type="button" data-order-close aria-label="Cerrar">×</button>
+          </div>
+          <div class="procurement-modal-body">
+            <p style="margin:0;font-size:0.84rem;color:var(--entity-text)">${escHTML(sum.id)} ${escHTML(sum.tipo)} está en «${escHTML(ORDER_STATES[getOrderStateIdx(sum)].name)}». El cliente y el proveedor recibirán un aviso del cambio.</p>
+          </div>
+          <div class="procurement-modal-footer">
+            <button class="admin-quiet-button" type="button" data-order-close>Cancelar</button>
+            <button class="admin-primary-button" type="button" id="confirmOrderStateBtn">${icon("check", 14)} Actualizar estado</button>
+          </div>
+        </div>
+      </div>`;
+    const close = () => { modalWrap.innerHTML = ""; };
+    modalWrap.querySelectorAll("[data-order-close]").forEach(b => b.addEventListener("click", close));
+    document.getElementById("orderStateBackdrop")?.addEventListener("click", e => { if (e.target.id === "orderStateBackdrop") close(); });
+    document.getElementById("confirmOrderStateBtn")?.addEventListener("click", () => { close(); onConfirm(); });
   }
 
   function hasExpPendingActionForRole(exp, role = "admin") {
@@ -4002,6 +4034,7 @@
       field.value = value;
       if (field.value !== String(value)) return false; // opción que el desplegable no tiene
       field.classList.add("is-doc-filled");
+      field.style.setProperty("--i", Math.min(filled, 14)); // se iluminan uno tras otro
       field.addEventListener("input", () => field.classList.remove("is-doc-filled"), { once: true });
       filled++;
       return true;
@@ -7379,7 +7412,7 @@
             </div>
           </div>
 
-          <!-- Barras de fases y de estado del pedido retiradas (Ángel, 9 dic): las fases ya se ven abajo -->
+          ${isStudyPage ? "" : renderOrderStatusBar(exp, currentSum, activeRole)}
 
           <h2 class="dossier-exp-generic-title">${v.tituloGenerico}</h2>
 
@@ -11130,13 +11163,16 @@
           ${renderPageBackdrop(page)}
           ${viewHTML}
         </main>
-        <div class="admin-toast" id="globalToast" role="status" aria-live="polite"></div>
+        <div class="admin-toast ${toastUntil > Date.now() ? "is-visible" : ""}" id="globalToast" role="status" aria-live="polite">${toastUntil > Date.now() ? escHTML(toastMsg) : ""}</div>
         <div id="modalContainer"></div>
       </div>
     `;
 
     bindEvents();
     playViewTransition(routeChanged, page);
+    playNavTransition();
+    playOrderBar();
+    playMilestones();
     if (routeChanged) {
       window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     }
@@ -11163,19 +11199,24 @@
      Solo se anima lo que cambia de verdad; guardar un dato en la misma pantalla no dispara nada. */
   let lastViewState = null;
   function playViewTransition(routeChanged, page) {
-    const state = { page, dir: directorioTypeFilter, sum: activeDossierSuministroId, phase: activeDossierPhase, tab: activeDossierTab, step: `${selectorSumParam || ""}/${selectorViewStep || ""}` };
+    const state = { page, dir: directorioTypeFilter, sum: activeDossierSuministroId, phase: activeDossierPhase, tab: activeDossierTab, step: `${selectorSumParam || ""}/${selectorViewStep || ""}`, list: expKpiFilter };
     const prev = lastViewState;
     lastViewState = state;
     const main = document.querySelector("main.admin-view");
     if (!main) return;
     if (!prev || routeChanged || prev.page !== state.page || prev.dir !== state.dir) {
       main.classList.add("is-entering");
-      if (!prev || prev.page !== state.page) main.classList.add("is-new-page");
+      if (!prev || prev.page !== state.page) {
+        main.classList.add("is-new-page");
+        main.querySelectorAll(".page-backdrop svg *").forEach(el => el.setAttribute("pathLength", "1")); // la ilustración se dibuja
+      }
       return;
     }
     const phases = document.getElementById("dossierAnchorPhases");
     const tabs = document.getElementById("dossierAnchorTabs");
-    if (activeSection === "selector") {
+    if (prev.list !== state.list) {
+      main.querySelectorAll(".admin-exp-list").forEach(el => el.classList.add("is-filtering"));
+    } else if (activeSection === "selector") {
       if (prev.step !== state.step) main.classList.add("is-entering");
     } else if (prev.sum !== state.sum && phases) {
       // Cambia el suministro: se renueva todo lo que cuelga de él
@@ -11187,13 +11228,106 @@
     }
   }
 
+  // Menú lateral: la marca se desliza hasta la página nueva y los contadores laten cuando cambian
+  let lastNavTop = null;
+  let lastNavCounts = {};
+  function playNavTransition() {
+    const calm = !window.SofeinAnimaciones || window.SofeinAnimaciones.reducido();
+    const active = document.querySelector("#appSidebar .admin-nav-link.is-active");
+    const top = active ? active.getBoundingClientRect().top : null;
+    if (active) {
+      const rail = document.createElement("i");
+      rail.className = "nav-rail";
+      active.appendChild(rail);
+      if (!calm && lastNavTop !== null && Math.abs(lastNavTop - top) > 2) {
+        rail.animate([{ transform: `translateY(${lastNavTop - top}px)` }, { transform: "none" }], { duration: 380, easing: "cubic-bezier(0.3, 0.8, 0.3, 1)" });
+      }
+    }
+    lastNavTop = top;
+    const counts = {};
+    const track = (key, el) => {
+      if (!el) return;
+      counts[key] = el.textContent;
+      if (lastNavCounts[key] !== undefined && lastNavCounts[key] !== counts[key]) el.classList.add("is-bumped");
+    };
+    document.querySelectorAll("#appSidebar .admin-nav-link b").forEach(b => track(`${activeRole}/${b.closest(".admin-nav-link").dataset.go}`, b));
+    track(`${activeRole}/bell`, document.querySelector(".bell-count-badge"));
+    lastNavCounts = counts;
+  }
+
+  // Barra de estado del pedido: se llena desde donde estaba (o entera, al entrar en el suministro)
+  let lastOrderBar = null;
+  function playOrderBar() {
+    const bar = document.querySelector("[data-order-bar]");
+    const now = bar ? { id: bar.dataset.orderBar, cur: Number(bar.dataset.orderCur) } : null;
+    const prev = lastOrderBar;
+    lastOrderBar = now;
+    if (!now) return;
+    const from = prev && prev.id === now.id ? prev.cur + 1 : 0;
+    Array.from(bar.children).slice(from, now.cur + 1).forEach((seg, i) => {
+      seg.style.setProperty("--i", i);
+      seg.classList.add("is-filling");
+    });
+  }
+
+  // Hitos: compara el avance con el del render anterior, así vale para cualquier botón que cree o avance algo
+  let lastProgress = null;
+  function playMilestones() {
+    const now = {
+      exps: new Set(EXPEDIENTES.map(e => e.id)),
+      sums: new Map(SUMINISTROS.map(s => [s.id, { phase: s.faseActual ?? 0, done: s.estado === "finalizado" }]))
+    };
+    const prev = lastProgress;
+    lastProgress = now;
+    if (!prev || !window.SofeinAnimaciones) return;
+    const scene = (phaseIdx, opts) => {
+      const steps = PHASES.map((p, idx) => ({ p, idx })).filter(x => x.p.page === PHASES[phaseIdx].page);
+      const hasta = steps.findIndex(x => x.idx === phaseIdx);
+      window.SofeinAnimaciones.hito({ estaciones: steps.map(x => x.p.name), hasta, desde: hasta - 1, ...opts });
+      if (toastUntil > Date.now()) keepToast(5400); // que se pueda leer cuando acabe la escena
+    };
+    const created = EXPEDIENTES.find(e => !prev.exps.has(e.id));
+    if (created) {
+      const n = SUMINISTROS.filter(s => s.expId === created.id).length;
+      scene(created.faseActual ?? 0, {
+        titulo: created.origen === "directo" ? "Expediente creado" : activeRole === "admin" ? "Estudio creado" : "Solicitud enviada",
+        detalle: `${created.id} · ${n} ${n === 1 ? "suministro" : "suministros"}`,
+        desde: -1
+      });
+      return;
+    }
+    const moved = SUMINISTROS.filter(s => {
+      const p = prev.sums.get(s.id);
+      const c = now.sums.get(s.id);
+      return p && (c.phase > p.phase || (c.done && !p.done));
+    });
+    if (!moved.length) return;
+    const s = moved[0];
+    const before = prev.sums.get(s.id);
+    const after = now.sums.get(s.id);
+    const what = `${s.id} ${s.tipo}${moved.length > 1 ? ` y ${moved.length - 1} más` : ""}`;
+    if (after.done && !before.done) scene(PHASES.length - 1, { titulo: "Suministro finalizado", detalle: `${what} · todas las fases completadas`, completo: true });
+    else if (PHASES[before.phase].page !== PHASES[after.phase].page) scene(after.phase, { titulo: "Contrato firmado: pasa a expediente", detalle: what, desde: -1 });
+    else scene(after.phase, { titulo: `Fase ${PHASES[after.phase].num} · ${PHASES[after.phase].name}`, detalle: what });
+  }
+
   /* ---------- Notificaciones Toast ---------- */
+  let toastMsg = "";
+  let toastUntil = 0;
+  let toastTimer = null;
+  function keepToast(ms) {
+    toastUntil = Date.now() + ms;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => document.getElementById("globalToast")?.classList.remove("is-visible"), ms);
+  }
   function showToast(msg) {
+    // Se guarda fuera del DOM: casi siempre hay un renderApp() justo después y el aviso debe seguir visible
+    toastMsg = msg;
+    keepToast(3200);
     const toast = document.getElementById("globalToast");
     if (!toast) return;
     toast.textContent = msg;
     toast.classList.add("is-visible");
-    setTimeout(() => toast.classList.remove("is-visible"), 3200);
   }
 
   /* ---------- Asignación de Eventos Interactivos ---------- */
@@ -11804,6 +11938,7 @@
         renumberSuministroRows();
         bindSuministroFileInputs(item);
         bindCreateAttachments(item);
+        item.classList.add("is-new-row");
         syncCreateExpSummary();
         item.querySelector("[data-remove-suministro]")?.addEventListener("click", () => {
           item.remove();
@@ -12072,11 +12207,13 @@
         const sum = SUMINISTROS.find(x => x.id === btn.dataset.sumId);
         if (!exp || !sum) return;
         const idx = Number(btn.dataset.orderState);
-        sum.estadoPedido = idx;
-        addExpedienteCambioLog(exp, { tipo: "Estado del pedido", suministro: sum.id, titulo: `${sum.id}: estado del pedido «${ORDER_STATES[idx].name}»` });
-        pushAutoNotice({ exp, sumId: sum.id, roles: ["cliente", "proveedor"], categoria: "Estado del pedido", tagClass: "complete", titulo: `${sum.id} (${sum.tipo}): ${ORDER_STATES[idx].name}`, descripcion: "SOFEIN ha actualizado el estado del pedido.", accion: "Ver expediente", tab: "deliverables" });
-        showToast(`✓ ${sum.id}: estado del pedido «${ORDER_STATES[idx].name}».`);
-        renderApp();
+        openOrderStateModal(exp, sum, idx, () => {
+          sum.estadoPedido = idx;
+          addExpedienteCambioLog(exp, { tipo: "Estado del pedido", suministro: sum.id, titulo: `${sum.id}: estado del pedido «${ORDER_STATES[idx].name}»` });
+          pushAutoNotice({ exp, sumId: sum.id, roles: ["cliente", "proveedor"], categoria: "Estado del pedido", tagClass: "complete", titulo: `${sum.id} (${sum.tipo}): ${ORDER_STATES[idx].name}`, descripcion: "SOFEIN ha actualizado el estado del pedido.", accion: "Ver expediente", tab: "deliverables" });
+          showToast(`✓ ${sum.id}: estado del pedido «${ORDER_STATES[idx].name}».`);
+          renderApp();
+        });
       });
     });
     document.querySelectorAll("[data-phase-bar]").forEach(btn => {

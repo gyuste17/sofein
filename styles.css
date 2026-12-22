@@ -10559,3 +10559,93 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
   .create-doc-text { flex-basis: calc(100% - 60px); }
 }
 @media (prefers-reduced-motion: reduce) { .create-doc-spinner { animation-duration: 2.4s; } }
+
+/* ============================================================
+   v82 · Barra de estado del pedido y animaciones
+   ============================================================ */
+/* 1. Barra: nombres dentro cuando caben; si no, el número y el nombre al pasar el ratón */
+.order-status-wrap { container-type: inline-size; }
+.order-status-wrap > .exp-v2-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.order-status-help { margin-left: auto; font-style: normal; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--entity-muted); }
+.order-status-bar { border-radius: 999px; background: var(--entity-panel-2); }
+.order-status-bar .exp-phase-seg { height: 26px; cursor: default; }
+.order-status-bar button.exp-phase-seg { cursor: pointer; }
+.order-status-bar button.exp-phase-seg:not(.is-done):hover { background: var(--entity-accent-soft); color: var(--entity-text); }
+.order-status-bar .exp-phase-seg > span { white-space: nowrap; }
+.order-status-name { display: none; font-style: normal; font-weight: 600; }
+@container (min-width: 980px) { .order-status-name { display: inline; } }
+.order-status-bar .exp-phase-seg.is-filling { animation: seg-fill 0.42s cubic-bezier(0.3, 0.7, 0.3, 1) calc(var(--i) * 0.11s + 0.12s) backwards; }
+@keyframes seg-fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@media (max-width: 560px) {
+  .order-status-help { display: none; }
+  .order-status-bar .exp-phase-seg:first-child .exp-phase-tip { left: 0; transform: none; }
+  .order-status-bar .exp-phase-seg:nth-last-child(-n+3) .exp-phase-tip { left: auto; right: 0; transform: none; }
+}
+
+/* 2. Escena al crear y al pasar de fase */
+.hito { position: fixed; z-index: 400; inset: 0; display: grid; place-items: center; padding: 20px; pointer-events: none;
+  background: color-mix(in srgb, var(--entity-bg) 55%, transparent); animation: hito-fondo 0.22s ease-out; }
+.hito-tarjeta { width: min(520px, 100%); padding: 26px 30px 24px; border-radius: 16px; border: 1px solid var(--entity-line-strong); background: var(--entity-panel); box-shadow: 0 24px 60px rgba(8, 32, 18, 0.24); text-align: center; animation: hito-entra 0.34s cubic-bezier(0.2, 0.9, 0.3, 1); overflow: hidden; }
+.hito-titulo { display: block; font-size: 1.22rem; letter-spacing: -0.01em; color: var(--entity-text); }
+.hito-detalle { display: block; margin-top: 4px; font-size: 0.86rem; color: var(--entity-muted); }
+.hito-via { position: relative; height: 92px; margin-top: 14px; }
+.hito-railes, .hito-recorrido { position: absolute; left: 0; top: 46px; height: 4px; border-radius: 4px; }
+.hito-railes { right: 0; background: repeating-linear-gradient(90deg, var(--entity-line-strong) 0 7px, transparent 7px 14px); }
+.hito-recorrido { width: 0; background: var(--entity-accent); }
+.hito-tren { position: absolute; top: 14px; width: 64px; margin-left: -32px; color: var(--entity-accent); line-height: 0; }
+.hito-tren circle { fill: var(--entity-text); }
+.hito-ventana { fill: var(--entity-panel); opacity: 0.9; }
+.hito-estacion { position: absolute; top: 48px; transform: translate(-50%, -50%); }
+.hito-estacion b { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--entity-line-strong); background: var(--entity-panel); color: transparent; transition: background-color 0.2s, border-color 0.2s; }
+.hito-estacion small { position: absolute; top: 27px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 130px; font-size: 0.74rem; line-height: 1.2; color: var(--entity-muted); }
+.hito-estacion.is-hecha b { background: var(--entity-accent); border-color: var(--entity-accent); color: var(--entity-accent-ink); }
+.hito-estacion.is-hecha path { stroke-dasharray: 1; animation: trazo 0.32s ease-out; }
+.hito-estacion.is-actual b { border-color: var(--entity-accent); animation: hito-llega 0.6s ease-out; }
+.hito-estacion.is-actual small { color: var(--entity-text); font-weight: 700; }
+.hito.is-saliendo { opacity: 0; transition: opacity 0.22s ease-in; }
+@keyframes hito-fondo { from { opacity: 0; } }
+@keyframes hito-entra { from { opacity: 0; transform: translateY(14px) scale(0.97); } }
+@keyframes hito-llega { 0% { box-shadow: 0 0 0 0 var(--entity-accent); } 100% { box-shadow: 0 0 0 14px transparent; } }
+@keyframes trazo { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+/* 3. Entrada escalonada de tarjetas y filas, solo al entrar en la página o al filtrar */
+@keyframes item-enter { from { opacity: 0; transform: translateY(12px); } }
+.is-entering .admin-exp-list > *, .admin-exp-list.is-filtering > *, .is-entering .dossier-sum-card, .is-entering .dossier-step,
+.is-entering .admin-doc-row, .is-entering .suministros-row, .is-entering .b2b-dir-table tbody tr, .is-entering .create-exp-card {
+  animation: item-enter 0.36s cubic-bezier(0.2, 0.7, 0.3, 1) backwards; animation-delay: 0.32s;
+}
+.is-entering :is(.admin-exp-list > *, .dossier-sum-card, .dossier-step, .admin-doc-row, .suministros-row, .b2b-dir-table tbody tr, .create-exp-card):nth-child(1), .is-filtering > :nth-child(1) { animation-delay: 0.04s; }
+.is-entering :is(.admin-exp-list > *, .dossier-sum-card, .dossier-step, .admin-doc-row, .suministros-row, .b2b-dir-table tbody tr, .create-exp-card):nth-child(2), .is-filtering > :nth-child(2) { animation-delay: 0.09s; }
+.is-entering :is(.admin-exp-list > *, .dossier-sum-card, .dossier-step, .admin-doc-row, .suministros-row, .b2b-dir-table tbody tr, .create-exp-card):nth-child(3), .is-filtering > :nth-child(3) { animation-delay: 0.14s; }
+.is-entering :is(.admin-exp-list > *, .dossier-sum-card, .dossier-step, .admin-doc-row, .suministros-row, .b2b-dir-table tbody tr, .create-exp-card):nth-child(4), .is-filtering > :nth-child(4) { animation-delay: 0.19s; }
+.is-entering :is(.admin-exp-list > *, .dossier-sum-card, .dossier-step, .admin-doc-row, .suministros-row, .b2b-dir-table tbody tr, .create-exp-card):nth-child(5), .is-filtering > :nth-child(5) { animation-delay: 0.24s; }
+.is-entering :is(.admin-exp-list > *, .dossier-sum-card, .dossier-step, .admin-doc-row, .suministros-row, .b2b-dir-table tbody tr, .create-exp-card):nth-child(6), .is-filtering > :nth-child(6) { animation-delay: 0.28s; }
+
+/* 4. La ilustración de cada página se dibuja al entrar */
+.admin-view.is-new-page > .page-backdrop svg { animation: none; }
+.admin-view.is-new-page > .page-backdrop svg * { stroke-dasharray: 1; animation: trazo 1.1s cubic-bezier(0.4, 0, 0.2, 1); }
+
+/* 5. Menú lateral */
+#appSidebar .admin-nav-link { position: relative; }
+.nav-rail { position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: #7cdd65; }
+.is-bumped { animation: bump 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes bump { 35% { transform: scale(1.45); } }
+
+/* 6. Botones, tarjetas, ventanas y avisos */
+.admin-primary-button, .admin-quiet-button { transition: background-color 0.16s, border-color 0.16s, box-shadow 0.16s, transform 0.12s; }
+.admin-primary-button:not(:disabled):hover { box-shadow: 0 6px 16px color-mix(in srgb, var(--entity-accent) 32%, transparent); }
+:is(.admin-primary-button, .admin-quiet-button, .entity-scope-pill, .suministro-add-btn):not(:disabled):active { transform: scale(0.97); }
+.admin-primary-button svg { transition: transform 0.18s; }
+.admin-primary-button:not(:disabled):hover svg { transform: scale(1.14); }
+.dossier-sum-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(8, 32, 18, 0.08); }
+.procurement-modal-backdrop { animation: hito-fondo 0.18s ease-out; }
+.admin-toast { transition: opacity 0.24s, transform 0.32s cubic-bezier(0.2, 1.3, 0.4, 1); }
+.suministro-item.is-new-row { animation: item-enter 0.36s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.create-exp-wrap .is-doc-filled { animation: doc-glow 0.7s ease-out calc(var(--i, 0) * 0.06s) backwards; }
+@keyframes doc-glow { from { box-shadow: 0 0 0 0 transparent; } 45% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--entity-accent) 35%, transparent); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .order-status-bar .exp-phase-seg, .admin-exp-list > *, .dossier-sum-card, .dossier-step, .admin-doc-row, .suministros-row, .b2b-dir-table tbody tr, .create-exp-card,
+  .page-backdrop svg *, .is-bumped, .procurement-modal-backdrop, .procurement-modal, .suministro-item, .is-doc-filled { animation: none !important; }
+  .admin-toast, .admin-primary-button, .admin-primary-button svg, .dossier-sum-card { transition: none !important; }
+}
