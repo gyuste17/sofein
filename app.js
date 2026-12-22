@@ -2194,7 +2194,7 @@
   }
 
   function parseBudgetNumber(str = "") {
-    const digits = String(str).replace(/[^\d]/g, "");
+    const digits = String(str).replace(/,\d{1,2}(?!\d)/, "").replace(/[^\d]/g, ""); // sin céntimos: «783.000,50 €» → 783000
     return digits ? parseInt(digits, 10) : 0;
   }
 
@@ -2475,10 +2475,10 @@
   const DEMO_ORDER_STATE = { "SUM-01": 1, "SUM-02": 2, "SUM-06": 3, "SUM-07": 1, "SUM-11": 1, "SUM-12": 1 };
   function getOrderStateIdx(sum) {
     if (!sum) return 0;
-    if (typeof sum.estadoPedido === "number") return sum.estadoPedido;
-    if (sum.estado === "finalizado") return ORDER_STATES.length - 1;
-    if ((sum.faseActual ?? 0) >= PHASES.length - 1) return 4;
-    return DEMO_ORDER_STATE[sum.id] ?? 0;
+    if (sum.estado === "finalizado") return ORDER_IDX.certificado;
+    const idx = typeof sum.estadoPedido === "number" ? sum.estadoPedido : DEMO_ORDER_STATE[sum.id] ?? 0;
+    // En Finalización el pedido ya está entregado, aunque nadie lo marcara
+    return (sum.faseActual ?? 0) >= PHASES.length - 1 ? Math.max(idx, ORDER_IDX.entregado) : idx;
   }
   /* ---------- F1 · Acta de recepción (Finalización) ----------
      SOFEIN la genera cuando el pedido está entregado; el cliente la valida. El certificado necesita
@@ -2521,7 +2521,7 @@
   function renderActaHTML(exp, sum) {
     const role = activeRole;
     const a = sum.acta;
-    // Sin barra de estado del pedido (Ángel, 9 dic): el acta se habilita al llegar el suministro a Finalización
+    // El acta se habilita al llegar el suministro a Finalización
     const delivered = (sum.faseActual ?? 0) >= FINAL_PHASE;
     const validada = isActaValidada(exp, sum);
     const ref = `data-exp-id="${exp.id}" data-sum-id="${sum.id}"`;
@@ -2612,23 +2612,92 @@
     }));
   }
 
-  function renderOrderStatusBar(exp, sum, role) {
-    if (!sum) return "";
-    const cur = getOrderStateIdx(sum);
-    const closed = sum.estado === "cerrado" || !!exp.cerrado;
-    const done = sum.estado === "finalizado";
-    const canEdit = role === "admin" && !closed && !done;
+  /* Barra de estado de un suministro, común a Estudios y Expedientes.
+     states: [{ name }] · cur: índice actual · clickable(idx): estados que SOFEIN puede marcar a mano */
+  function renderStatusBar({ key, title, states, cur, sum, exp, done, closed, clickable = () => false, help = "" }) {
     return `
       <div class="order-status-wrap">
-        <span class="exp-v2-label">Estado del pedido · ${escHTML(sum.id)} ${escHTML(sum.tipo)}: <b>${escHTML(ORDER_STATES[cur].name)}</b>${closed ? " · cerrado" : ""}</span>
-        <div class="exp-phase-bar order-status-bar ${closed ? "is-closed" : done ? "is-done" : ""}" role="group" aria-label="Estado del pedido: ${escHTML(ORDER_STATES[cur].name)}">
-          ${ORDER_STATES.map((st, idx) => {
+        <span class="exp-v2-label">${title} · ${escHTML(sum.id)} ${escHTML(sum.tipo)}: <b>${escHTML(states[cur].name)}</b>${closed ? " · cerrado" : ""}${help ? `<em class="order-status-help">${help}</em>` : ""}</span>
+        <div class="exp-phase-bar order-status-bar ${closed ? "is-closed" : done ? "is-done" : ""}" role="group" aria-label="${title}: ${escHTML(states[cur].name)}" data-order-bar="${key}" data-order-cur="${cur}">
+          ${states.map((st, idx) => {
             const cls = done || idx < cur ? "is-done" : idx === cur ? (closed ? "is-closed" : "is-current") : "";
-            const label = `${idx + 1}. ${st.name}${idx === cur && !done ? (closed ? " · cerrado aquí" : " · actual") : cls === "is-done" ? " · hecho" : ""}${canEdit && idx !== cur ? " · clic para marcarlo" : ""}`;
-            return `<button type="button" class="exp-phase-seg ${cls}" ${canEdit ? `data-order-state="${idx}" data-sum-id="${sum.id}" data-exp-id="${exp.id}"` : ""} aria-label="${escHTML(label)}"><span>${idx + 1}</span><em class="exp-phase-tip">${escHTML(label)}</em></button>`;
+            const canClick = idx !== cur && clickable(idx);
+            const label = `${idx + 1}. ${st.name}${idx === cur && !done ? (closed ? " · cerrado aquí" : " · actual") : cls === "is-done" ? " · hecho" : ""}${canClick ? " · clic para marcarlo" : ""}`;
+            const inner = `<span>${idx + 1}<i class="order-status-name"> ${escHTML(st.name)}</i></span><em class="exp-phase-tip">${escHTML(label)}</em>`;
+            return canClick
+              ? `<button type="button" class="exp-phase-seg ${cls}" data-order-state="${idx}" data-sum-id="${sum.id}" data-exp-id="${exp.id}" aria-label="${escHTML(label)}">${inner}</button>`
+              : `<span class="exp-phase-seg ${cls}" role="img" aria-label="${escHTML(label)}">${inner}</span>`;
           }).join("")}
         </div>
       </div>`;
+  }
+
+  function renderOrderStatusBar(exp, sum, role) {
+    if (!sum) return "";
+    const closed = sum.estado === "cerrado" || !!exp.cerrado;
+    const done = sum.estado === "finalizado";
+    // SOFEIN marca hasta «Entregado»; «Acta validada» y «Certificado» los ponen el acta y el cierre
+    const canEdit = role === "admin" && !closed && !done && (sum.faseActual ?? 0) < FINAL_PHASE;
+    return renderStatusBar({
+      key: `xp-${sum.id}`, title: "Estado del pedido", states: ORDER_STATES, cur: getOrderStateIdx(sum), sum, exp, done, closed,
+      clickable: idx => canEdit && idx <= ORDER_IDX.entregado,
+      help: canEdit ? "Haz clic en un estado para actualizarlo" : ""
+    });
+  }
+
+  /* Estado del suministro dentro del Estudio. No se marca a mano: sale de la fase, del paso del
+     selector de proveedores (mismos nombres) y de las firmas del contrato. */
+  const STUDY_STEP_NAMES = {
+    no_convencional: { preseleccion: "Búsqueda", seleccion_cliente: "Preselección", peticion_cotizaciones: "Cotización", comparativa: "Selección" },
+    convencional: { preseleccion: "Cotización", peticion_cotizaciones: "Selección", oferta_cliente: "Oferta" }
+  };
+  function getStudyStatus(exp, sum) {
+    const steps = getSelectorSteps(exp);
+    const names = STUDY_STEP_NAMES[isConvencional(exp) ? "convencional" : "no_convencional"];
+    const states = ["Alcance", ...steps.map(st => names[st.id]), "Contrato", "Contrato firmado"].map(name => ({ name }));
+    const phase = sum.faseActual ?? 0;
+    const last = states.length - 1;
+    let cur = 0;
+    if (phase === 1) {
+      const m = ensureSuministroMatching(exp, sum);
+      const idx = steps.findIndex(st => st.id === (m || {}).faseSelector);
+      cur = m && m.faseSelector === "adjudicado" ? steps.length : 1 + Math.max(0, idx);
+    } else if (phase > CONTRACT_PHASE) cur = last;
+    else if (phase === CONTRACT_PHASE) cur = areSumContratosFirmados(exp, sum) ? last : last - 1;
+    return { states, cur, done: cur === last };
+  }
+  function renderStudyStatusBar(exp, sum) {
+    if (!sum) return "";
+    const { states, cur, done } = getStudyStatus(exp, sum);
+    const closed = !done && (sum.estado === "cerrado" || !!exp.cerrado);
+    return renderStatusBar({ key: `st-${sum.id}`, title: "Estado del estudio", states, cur, sum, exp, done, closed });
+  }
+
+  // Cambiar el estado avisa al cliente y al proveedor: se confirma antes, para que un clic suelto no lo haga
+  function openOrderStateModal(exp, sum, idx, onConfirm) {
+    const modalWrap = document.getElementById("modalContainer");
+    if (!modalWrap) return;
+    const back = idx < getOrderStateIdx(sum);
+    modalWrap.innerHTML = `
+      <div class="procurement-modal-backdrop" id="orderStateBackdrop">
+        <div class="procurement-modal" style="width:min(460px,100%)">
+          <div class="procurement-modal-head">
+            <div><h3>${back ? "Volver" : "Pasar"} a «${escHTML(ORDER_STATES[idx].name)}»</h3></div>
+            <button type="button" data-order-close aria-label="Cerrar">×</button>
+          </div>
+          <div class="procurement-modal-body">
+            <p style="margin:0;font-size:0.84rem;color:var(--entity-text)">${escHTML(sum.id)} ${escHTML(sum.tipo)} está en «${escHTML(ORDER_STATES[getOrderStateIdx(sum)].name)}». El cliente y el proveedor recibirán un aviso del cambio.</p>
+          </div>
+          <div class="procurement-modal-footer">
+            <button class="admin-quiet-button" type="button" data-order-close>Cancelar</button>
+            <button class="admin-primary-button" type="button" id="confirmOrderStateBtn">${icon("check", 14)} Actualizar estado</button>
+          </div>
+        </div>
+      </div>`;
+    const close = () => { modalWrap.innerHTML = ""; };
+    modalWrap.querySelectorAll("[data-order-close]").forEach(b => b.addEventListener("click", close));
+    document.getElementById("orderStateBackdrop")?.addEventListener("click", e => { if (e.target.id === "orderStateBackdrop") close(); });
+    document.getElementById("confirmOrderStateBtn")?.addEventListener("click", () => { close(); onConfirm(); });
   }
 
   function hasExpPendingActionForRole(exp, role = "admin") {
@@ -3213,7 +3282,7 @@
           </div>
         </div>
         <form class="b2b-profile-card sug-form" id="sugerenciaForm" novalidate>
-          <div class="b2b-profile-card-body" style="display:grid;gap:14px">
+          <div class="b2b-profile-card-body sug-form-body">
             <label class="create-exp-label">
               Título de la sugerencia
               <input class="create-exp-input" name="titulo" maxlength="140" required placeholder="Ej: Aviso antes de que caduque un certificado" />
@@ -3601,7 +3670,7 @@
     const player = PLAYERS[activeRole];
     const roleNotices = NOTICES.filter(n => canRoleSeeNotice(n, activeRole));
     const unreadCount = roleNotices.filter(n => !completedNotices.has(n.id)).length;
-    const sectionName = activeSection === "perfil" ? "Perfil corporativo"
+    const sectionName = activeSection === "nuevo" ? (activeRole === "admin" ? "Nuevo estudio" : "Solicitar estudio") : activeSection === "perfil" ? "Perfil corporativo"
       : activeSection === "sugerencias" ? "Sugerencias"
       : activeSection === "directorio" ? "Directorio"
       : activeSection === "selector" ? (activeRole === "proveedor" ? "Cotización" : "Selector de Proveedores")
@@ -3783,6 +3852,13 @@
   }
 
   let createDirectMode = false; // Expediente desde cero (A2/B2): pide proveedor, precio y entrega acordados
+  // Fecha solicitada por defecto: dentro de 60 días (antes era una fecha fija que ya había pasado)
+  function getDefaultFechaSolicitada() {
+    const d = new Date();
+    d.setDate(d.getDate() + 60);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
   function renderCreateSuministroRowHTML(idx, isRoleAdmin, defaultDate, removable) {
     const directo = createDirectMode && isRoleAdmin;
     return `
@@ -3942,6 +4018,161 @@
     document.getElementById("confirmReviewCreateBtn")?.addEventListener("click", () => { close(); onConfirm(); });
   }
 
+  /* ---------- Crear desde documento: rellena el formulario con lo que la IA lee en un PDF, Excel o Word ---------- */
+  function renderCreateFromDocHTML(what) {
+    return `
+      <section class="create-exp-card create-doc" id="createFromDoc" data-state="idle">
+        <input type="file" id="createDocInput" accept=".pdf,.docx,.xlsx,.xlsm" hidden />
+        <div class="create-doc-drop">
+          <span class="create-doc-icon" aria-hidden="true">${icon("upload", 22)}</span>
+          <div class="create-doc-text">
+            <strong>Crear desde documento</strong>
+            <span>Arrastra aquí un PDF, Excel o Word y rellenamos el ${what} por ti. Tú lo revisas antes de crearlo.</span>
+          </div>
+          <button type="button" class="admin-quiet-button" id="createDocBtn">Elegir archivo</button>
+        </div>
+        <div class="create-doc-status" id="createDocStatus" role="status" aria-live="polite"></div>
+        <small class="create-doc-legal">${icon("info", 12)} El documento se envía a un servicio de IA para leerlo. En esta fase de pruebas, no uses documentos confidenciales.</small>
+      </section>`;
+  }
+
+  // «Infraestructuras del Norte, S.A.» y «INFRAESTRUCTURAS DEL NORTE SA» son la misma empresa
+  const normalizeCompany = str => String(str || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[.,]/g, "").replace(/\b(s a u|s l u|s a|s l|sau|slu|sa|sl)\s*$/, "").replace(/[^a-z0-9]+/g, " ").trim();
+  function findCompanyByName(list, name) {
+    const n = normalizeCompany(name);
+    if (n.length < 3) return null;
+    return list.find(c => normalizeCompany(c.nombre) === n)
+      || list.find(c => { const m = normalizeCompany(c.nombre); return m.length > 5 && n.length > 5 && (` ${m} `.includes(` ${n} `) || ` ${n} `.includes(` ${m} `)); })
+      || null;
+  }
+
+  function getProductoCatalogMap() {
+    const map = {};
+    getActiveProductos().forEach(p => {
+      const tipo = p.tipo || p.etiqueta || p.nombre;
+      const sub = (p.subtipo || "").trim();
+      if (!map[tipo]) map[tipo] = [];
+      if (sub && sub !== "-" && !map[tipo].includes(sub)) map[tipo].push(sub);
+    });
+    return map;
+  }
+
+  // Vuelca los datos leídos en el formulario. Nunca pisa lo que la persona ya ha escrito.
+  // addRow: añade un lote vacío y devuelve su elemento
+  function fillCreateFormFromDoc(form, datos, addRow) {
+    const isAdmin = activeRole === "admin";
+    const directo = form.dataset.origen === "directo";
+    const avisos = [];
+    const euros = n => `${fmtNumEs(n, Number.isInteger(n) ? 0 : 2, 2)} €`;
+    let filled = 0;
+    const put = (field, value) => {
+      if (!field || value === "" || value === null || value === undefined) return false;
+      field.value = value;
+      if (field.value !== String(value)) return false; // opción que el desplegable no tiene
+      field.classList.add("is-doc-filled");
+      field.style.setProperty("--i", Math.min(filled, 14)); // se iluminan uno tras otro
+      field.addEventListener("input", () => field.classList.remove("is-doc-filled"), { once: true });
+      filled++;
+      return true;
+    };
+    const putIfEmpty = (field, value) => { if (field && !field.value.trim()) put(field, value); };
+
+    putIfEmpty(form.elements.titulo, datos.titulo);
+    putIfEmpty(form.elements.notasExpediente, datos.notas);
+    if (isAdmin) {
+      putIfEmpty(form.elements.destinatarioFinal, datos.destinatario);
+      if (datos.cliente && !form.elements.cliente.dataset.touched) {
+        const cli = findCompanyByName(DIRECTORIO_CLIENTES, datos.cliente);
+        if (cli) put(form.elements.cliente, cli.nombre);
+        else avisos.push(`El cliente «${datos.cliente}» no está en el directorio. Elige el cliente a mano.`);
+      }
+    }
+
+    const wrap = document.getElementById("suministrosContainer");
+    const isBlank = row => !row.querySelector('[name^="suministro_unidades"]').value.trim()
+      && !row.querySelector('[name^="suministro_especificaciones"]').value.trim()
+      && !row.querySelector('[name^="suministro_presupuesto"]').value.trim();
+    (datos.suministros || []).forEach(s => {
+      const blank = Array.from(wrap.querySelectorAll(".suministro-item")).find(isBlank);
+      const row = blank || addRow();
+      const q = name => row.querySelector(`[name^="suministro_${name}"]`);
+      const tipoSel = row.querySelector("[data-sum-tipo]");
+      const subSel = row.querySelector("[data-sum-subtipo]");
+      put(tipoSel, s.tipo);
+      subSel.innerHTML = renderSubtipoOptions(tipoSel.value);
+      put(subSel, s.subtipo);
+      if (s.cantidad) put(q("unidades"), `${fmtNumEs(s.cantidad, 0, 3)} ${s.unidad || "unidades"}`);
+      if (s.importe) put(q("presupuesto"), euros(s.importe));
+      put(q("fecha"), s.fecha);
+      put(q("especificaciones"), s.especificaciones);
+      // Un campo vacío nunca se lee como «revisado»: se dice qué falta
+      const faltan = [!s.cantidad && "la cantidad", !s.fecha && "la fecha"].filter(Boolean);
+      if (faltan.length) avisos.push(`Suministro ${Array.from(wrap.children).indexOf(row) + 1}: el documento no indica ${faltan.join(" ni ")}.${!s.fecha ? " La fecha que ves es la propuesta por defecto." : ""}`);
+      if (directo) {
+        if (s.coste) put(q("coste"), euros(s.coste));
+        const prv = s.proveedor && findCompanyByName(DIRECTORIO_PROVEEDORES, s.proveedor);
+        if (prv) put(q("proveedor"), prv.nombre);
+        else if (s.proveedor) avisos.push(`El proveedor «${s.proveedor}» no está en el directorio. Elígelo a mano.`);
+      }
+    });
+    if (!(datos.suministros || []).length) avisos.push("No se ha encontrado ningún suministro en el documento.");
+    return { filled, avisos: [...avisos, ...(datos.dudas || [])] };
+  }
+
+  function bindCreateFromDoc(form, addRow) {
+    const box = document.getElementById("createFromDoc");
+    if (!box || !form) return;
+    const input = document.getElementById("createDocInput");
+    const btn = document.getElementById("createDocBtn");
+    const status = document.getElementById("createDocStatus");
+    form.elements.cliente?.addEventListener("change", e => { e.target.dataset.touched = "1"; });
+    const setState = (state, html) => { box.dataset.state = state; status.innerHTML = html; };
+
+    const read = async file => {
+      if (box.dataset.state === "loading") return;
+      if (!window.SofeinDocumento) { setState("error", "<p>La lectura de documentos no está disponible aquí.</p>"); return; }
+      btn.disabled = true;
+      setState("loading", `<p><span class="create-doc-spinner" aria-hidden="true"></span> Leyendo «${escHTML(file.name)}»…</p>`);
+      try {
+        const datos = await window.SofeinDocumento.leer(file, getProductoCatalogMap());
+        if (!form.isConnected) return; // ha salido de la página mientras se leía
+        const { filled, avisos } = fillCreateFormFromDoc(form, datos, addRow);
+        // El original queda adjunto; de entrada solo lo ve SOFEIN, porque puede llevar precios
+        const attachBox = form.querySelector('.create-attach[data-attach-scope="general"]');
+        const attached = filled > 0 && addCreateAttachRow(attachBox, file);
+        if (attached) attachBox.querySelectorAll(".create-attach-row:last-child .create-attach-vis input").forEach(i => { i.checked = false; });
+        syncCreateExpSummary();
+        setState(filled ? "done" : "error", `
+          <p>${filled
+            ? `${icon("check", 14)} <span><strong>${filled} ${filled === 1 ? "campo rellenado" : "campos rellenados"}</strong> con «${escHTML(file.name)}», marcados en verde. Revísalos antes de crear.${attached ? ` El documento queda en los adjuntos${activeRole === "admin" ? ", visible solo para SOFEIN" : ""}.` : ""}</span>`
+            : `<span>No hay datos nuevos que rellenar con «${escHTML(file.name)}».</span>`}</p>
+          ${avisos.length ? `<div class="create-doc-avisos"><strong>Comprueba esto</strong><ul>${avisos.map(a => `<li>${escHTML(a)}</li>`).join("")}</ul></div>` : ""}`);
+      } catch (e) {
+        if (!form.isConnected) return;
+        if (!e.esDocumento) console.error(e);
+        setState("error", `<p>${escHTML(e.esDocumento ? e.message : "No se ha podido leer el documento. Rellena los datos a mano.")}</p>`);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    btn.addEventListener("click", () => input.click());
+    input.addEventListener("change", () => { if (input.files[0]) read(input.files[0]); input.value = ""; });
+    // Se puede soltar en cualquier parte del formulario
+    const hasFiles = e => Array.from(e.dataTransfer?.types || []).includes("Files");
+    form.addEventListener("dragover", e => { if (hasFiles(e)) { e.preventDefault(); box.classList.add("is-over"); } });
+    form.addEventListener("dragleave", e => { if (!form.contains(e.relatedTarget)) box.classList.remove("is-over"); });
+    form.addEventListener("drop", e => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      box.classList.remove("is-over");
+      const files = e.dataTransfer.files;
+      if (files.length > 1) showToast("Se lee un documento cada vez: empezamos por el primero.");
+      if (files[0]) read(files[0]);
+    });
+  }
+
   function renderCreateExpedienteView(creatorRole, directo = false) {
     const isRoleAdmin = creatorRole === "admin";
     directo = directo && isRoleAdmin;
@@ -3975,6 +4206,7 @@
       ` : ""}
 
       <form id="createExpedienteFullForm" class="create-exp-wrap" data-origen="${directo ? "directo" : "estudio"}">
+        ${renderCreateFromDocHTML(directo ? "expediente" : "estudio")}
         <!-- Bloque 1: General -->
         <section class="create-exp-card">
           <div class="create-exp-card-head">
@@ -4029,7 +4261,7 @@
           </div>
 
           <div id="suministrosContainer" style="display:grid;gap:12px">
-            ${renderCreateSuministroRowHTML(1, isRoleAdmin, "2026-11-30", false)}
+            ${renderCreateSuministroRowHTML(1, isRoleAdmin, getDefaultFechaSolicitada(), false)}
           </div>
 
           <button class="suministro-add-btn" type="button" id="addSuministroRowBtn">
@@ -4065,14 +4297,15 @@
           </div>
         </section>
 
-        <!-- Resumen calculado a partir de los suministros -->
+        <!-- Columna lateral (pantallas anchas): resumen y acciones siempre a la vista -->
+        <aside class="create-exp-aside">
         <section class="create-exp-card create-exp-summary" id="createExpSummary">
           <div class="create-exp-card-head"><div><h3>${icon("activity", 18)} Resumen del ${directo ? "expediente" : "estudio"}</h3></div></div>
           <div data-summary="lines"></div>
         </section>
 
         <!-- Acciones Finales -->
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:10px">
+        <div class="create-exp-final-actions">
           <button class="admin-quiet-button" type="button" data-go="${directo ? '#admin/expedientes' : isRoleAdmin ? '#admin/estudios' : '#cliente/estudios'}">
             ← ${directo ? "Expedientes" : "Estudios"}
           </button>
@@ -4080,6 +4313,7 @@
             ${icon("check", 16)} Revisar y ${isRoleAdmin ? "crear" : "enviar"}
           </button>
         </div>
+        </aside>
       </form>
     `;
   }
@@ -7215,7 +7449,7 @@
             </div>
           </div>
 
-          <!-- Barras de fases y de estado del pedido retiradas (Ángel, 9 dic): las fases ya se ven abajo -->
+          ${isStudyPage ? renderStudyStatusBar(exp, currentSum) : renderOrderStatusBar(exp, currentSum, activeRole)}
 
           <h2 class="dossier-exp-generic-title">${v.tituloGenerico}</h2>
 
@@ -9655,7 +9889,7 @@
         <div class="admin-view-head" style="margin-bottom:22px">
           <div class="b2b-dir-header-title">
             <h1 style="margin:0;font-size:1.75rem;font-weight:600;display:flex;align-items:center;gap:10px;letter-spacing:-0.03em">
-              Clientes y Proveedores
+              ${({ proveedores: "Proveedores", clientes: "Clientes" })[directorioTypeFilter] || "Clientes y Proveedores"}
               <span class="dir-count-pill" style="font-size:0.8rem;height:24px;padding:0 8px;border-radius:12px;background:var(--entity-panel-2);border:1px solid var(--entity-line);color:var(--entity-text);font-weight:600">
                 ${currentTotalCount}
               </span>
@@ -10894,6 +11128,46 @@
     `;
   }
 
+  /* ---------- Identidad de cada página (v80): tono propio + ilustración ferroviaria de fondo ---------- */
+  const PAGE_ART = {
+    // Plano de trazado con lupa
+    estudios: '<path d="M20 130h230M20 100h150M20 70h110M60 40v110M110 40v110M160 90v60"/><path d="M30 142C90 128 120 60 210 52"/><path d="M36 150C98 136 128 70 214 62"/><circle cx="232" cy="78" r="42"/><path d="m262 108 38 40"/><path d="M212 78h40M232 58v40"/>',
+    // Vía en perspectiva
+    expedientes: '<path d="M60 160 150 30M260 160 170 30"/><path d="M44 160 144 30M276 160 176 30"/><path d="M46 150h228M66 126h188M84 104h152M98 84h124M110 67h100M120 53h80M128 41h64"/>',
+    // Señal ferroviaria
+    avisos: '<path d="M230 160V96M214 160h32"/><rect x="208" y="16" width="44" height="82" rx="20"/><circle cx="230" cy="38" r="10"/><circle cx="230" cy="58" r="10"/><circle cx="230" cy="78" r="10"/><path d="M186 30c-12 16-12 38 0 54M168 20c-18 22-18 52 0 74M274 30c12 16 12 38 0 54M292 20c18 22 18 52 0 74"/>',
+    // Acopio de traviesas
+    suministros: '<path d="M70 150h220M70 128h220M92 106h176M92 84h176M114 62h132M114 40h132"/><path d="M70 128v22M110 128v22M150 128v22M190 128v22M230 128v22M290 128v22M92 84v22M136 84v22M180 84v22M224 84v22M268 84v22M114 40v22M158 40v22M202 40v22M246 40v22"/>',
+    // Estación
+    clientes: '<path d="M60 150h240M80 150V84h200v66M66 84l114-46 114 46z"/><circle cx="180" cy="66" r="10"/><path d="M180 60v6l5 3M104 150v-42h26v42M150 150v-42h26v42M196 150v-42h26v42M242 108h22v22h-22z"/>',
+    // Vagón de mercancías
+    proveedores: '<path d="M50 120h240V60H50zM30 126h280M30 112h20M290 112h20"/><path d="M90 60v60M130 60v60M170 60v60M210 60v60M250 60v60"/><circle cx="90" cy="138" r="12"/><circle cx="124" cy="138" r="12"/><circle cx="216" cy="138" r="12"/><circle cx="250" cy="138" r="12"/><path d="M20 152h300"/>',
+    // Perfil de carril acotado
+    productos: '<path d="M146 30h68c8 0 10 6 10 14s-4 12-14 14l-18 6v56l40 14c6 2 8 6 8 14H120c0-8 2-12 8-14l40-14V64l-18-6c-10-2-14-6-14-14s2-14 10-14z"/><path d="M96 30v118M90 30h12M90 148h12M120 162h120M120 156v12M240 156v12"/>',
+    // Certificado con sello
+    conformidades: '<path d="M80 26h140v104H80zM100 50h84M100 68h100M100 86h60"/><path d="M236 70l34 12v26c0 22-14 36-34 46-20-10-34-24-34-46V82z"/><path d="m220 110 12 12 20-24"/>',
+    // Farol
+    sugerencias: '<path d="M196 116c-20-12-32-30-32-50a46 46 0 0 1 92 0c0 20-12 38-32 50v12h-28zM196 138h28M200 148h20M210 116V84l-12-12M210 84l12-12"/><path d="M210 8V2M144 66h-10M276 66h10M162 20l-7-7M258 20l7-7"/>',
+    // Comparativa de ofertas
+    cotizaciones: '<path d="M60 150h240M84 150V96h34v54M140 150V62h34v88M196 150V80h34v70M252 150V44h34v106"/><path d="M84 84l56-34 56 18 78-44M262 22l12 2-4 12"/>',
+    // Documento con firma
+    contratos: '<path d="M110 18h112l34 34v106H110zM222 18v34h34M132 58h66M132 76h100M132 94h100"/><path d="M136 136c10-22 20-22 18-6s10 8 16-2 10 8 18 2 18-4 30-4"/>'
+  };
+  const PAGE_IDENTITY = {
+    nuevo: "estudios", selector: "cotizaciones", pasaporte: "conformidades", certificado: "conformidades",
+    documentacion: "contratos", perfil: "clientes", administracion: "clientes", overview: "expedientes"
+  };
+  function getPageIdentity() {
+    if (activeRole === "destinatario") return "conformidades";
+    if (activeSection === "directorio") return directorioTypeFilter === "proveedores" ? "proveedores" : "clientes";
+    if (activeRole === "proveedor" && activeSection === "perfil") return "proveedores";
+    if (PAGE_ART[activeSection]) return activeSection;
+    return PAGE_IDENTITY[activeSection] || "expedientes";
+  }
+  function renderPageBackdrop(page) {
+    return `<div class="page-backdrop" aria-hidden="true"><svg viewBox="0 0 330 170" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${PAGE_ART[page]}</svg></div>`;
+  }
+
   /* ---------- Render Principal ---------- */
   function renderApp() {
     parseHash();
@@ -10901,6 +11175,7 @@
     const currentRouteKey = `${activeRole}/${activeSection}/${activeParam || ""}`;
     const routeChanged = previousRouteKey !== currentRouteKey;
     previousRouteKey = currentRouteKey;
+    const page = getPageIdentity();
 
     let viewHTML = "";
     if (activeRole === "admin") {
@@ -10919,19 +11194,24 @@
     appRoot.innerHTML = `
       ${renderSidebar()}
       <div class="admin-scrim" id="adminScrim" aria-hidden="true"></div>
-      <div class="admin-main">
+      <div class="admin-main" data-page="${page}">
         ${renderTopbar()}
         <main class="admin-view">
+          ${renderPageBackdrop(page)}
           ${viewHTML}
         </main>
-        <div class="admin-toast" id="globalToast" role="status" aria-live="polite"></div>
+        <div class="admin-toast ${toastUntil > Date.now() ? "is-visible" : ""}" id="globalToast" role="status" aria-live="polite">${toastUntil > Date.now() ? escHTML(toastMsg) : ""}</div>
         <div id="modalContainer"></div>
       </div>
     `;
 
     bindEvents();
+    playViewTransition(routeChanged, page);
+    playNavTransition();
+    playOrderBar();
+    playMilestones();
     if (routeChanged) {
-      window.scrollTo(0, 0);
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     }
     if (pendingScrollAnchor) {
       const anchorId = pendingScrollAnchor;
@@ -10952,13 +11232,139 @@
     }
   }
 
+  /* ---------- Transiciones (v80): fundido al entrar en otra página, suministro, fase o pestaña ----------
+     Solo se anima lo que cambia de verdad; guardar un dato en la misma pantalla no dispara nada. */
+  let lastViewState = null;
+  function playViewTransition(routeChanged, page) {
+    const state = { page, dir: directorioTypeFilter, sum: activeDossierSuministroId, phase: activeDossierPhase, tab: activeDossierTab, step: `${selectorSumParam || ""}/${selectorViewStep || ""}`, list: expKpiFilter };
+    const prev = lastViewState;
+    lastViewState = state;
+    const main = document.querySelector("main.admin-view");
+    if (!main) return;
+    if (!prev || routeChanged || prev.page !== state.page || prev.dir !== state.dir) {
+      main.classList.add("is-entering");
+      if (!prev || prev.page !== state.page) {
+        main.classList.add("is-new-page");
+        main.querySelectorAll(".page-backdrop svg *").forEach(el => el.setAttribute("pathLength", "1")); // la ilustración se dibuja
+      }
+      return;
+    }
+    const phases = document.getElementById("dossierAnchorPhases");
+    const tabs = document.getElementById("dossierAnchorTabs");
+    if (prev.list !== state.list) {
+      main.querySelectorAll(".admin-exp-list").forEach(el => el.classList.add("is-filtering"));
+    } else if (activeSection === "selector") {
+      if (prev.step !== state.step) main.classList.add("is-entering");
+    } else if (prev.sum !== state.sum && phases) {
+      // Cambia el suministro: se renueva todo lo que cuelga de él
+      let el = phases;
+      while (el) { el.classList.add("is-swapping"); el = el.nextElementSibling; }
+    } else if ((prev.phase !== state.phase || prev.tab !== state.tab) && tabs) {
+      let el = tabs.nextElementSibling;
+      while (el) { el.classList.add("is-swapping"); el = el.nextElementSibling; }
+    }
+  }
+
+  // Menú lateral: la marca se desliza hasta la página nueva y los contadores laten cuando cambian
+  let lastNavTop = null;
+  let lastNavCounts = {};
+  function playNavTransition() {
+    const calm = !window.SofeinAnimaciones || window.SofeinAnimaciones.reducido();
+    const active = document.querySelector("#appSidebar .admin-nav-link.is-active");
+    const top = active ? active.getBoundingClientRect().top : null;
+    if (active) {
+      const rail = document.createElement("i");
+      rail.className = "nav-rail";
+      active.appendChild(rail);
+      if (!calm && lastNavTop !== null && Math.abs(lastNavTop - top) > 2) {
+        rail.animate([{ transform: `translateY(${lastNavTop - top}px)` }, { transform: "none" }], { duration: 380, easing: "cubic-bezier(0.3, 0.8, 0.3, 1)" });
+      }
+    }
+    lastNavTop = top;
+    const counts = {};
+    const track = (key, el) => {
+      if (!el) return;
+      counts[key] = el.textContent;
+      if (lastNavCounts[key] !== undefined && lastNavCounts[key] !== counts[key]) el.classList.add("is-bumped");
+    };
+    document.querySelectorAll("#appSidebar .admin-nav-link b").forEach(b => track(`${activeRole}/${b.closest(".admin-nav-link").dataset.go}`, b));
+    track(`${activeRole}/bell`, document.querySelector(".bell-count-badge"));
+    lastNavCounts = counts;
+  }
+
+  // Barra de estado del pedido: se llena desde donde estaba (o entera, al entrar en el suministro)
+  let lastOrderBar = null;
+  function playOrderBar() {
+    const bar = document.querySelector("[data-order-bar]");
+    const now = bar ? { id: bar.dataset.orderBar, cur: Number(bar.dataset.orderCur) } : null;
+    const prev = lastOrderBar;
+    lastOrderBar = now;
+    if (!now) return;
+    const from = prev && prev.id === now.id ? prev.cur + 1 : 0;
+    Array.from(bar.children).slice(from, now.cur + 1).forEach((seg, i) => {
+      seg.style.setProperty("--i", i);
+      seg.classList.add("is-filling");
+    });
+  }
+
+  // Hitos: compara el avance con el del render anterior, así vale para cualquier botón que cree o avance algo
+  let lastProgress = null;
+  function playMilestones() {
+    const now = {
+      exps: new Set(EXPEDIENTES.map(e => e.id)),
+      sums: new Map(SUMINISTROS.map(s => [s.id, { phase: s.faseActual ?? 0, done: s.estado === "finalizado" }]))
+    };
+    const prev = lastProgress;
+    lastProgress = now;
+    if (!prev || !window.SofeinAnimaciones) return;
+    const scene = (phaseIdx, opts) => {
+      const steps = PHASES.map((p, idx) => ({ p, idx })).filter(x => x.p.page === PHASES[phaseIdx].page);
+      const hasta = steps.findIndex(x => x.idx === phaseIdx);
+      window.SofeinAnimaciones.hito({ estaciones: steps.map(x => x.p.name), hasta, desde: hasta - 1, ...opts });
+      if (toastUntil > Date.now()) keepToast(5400); // que se pueda leer cuando acabe la escena
+    };
+    const created = EXPEDIENTES.find(e => !prev.exps.has(e.id));
+    if (created) {
+      const n = SUMINISTROS.filter(s => s.expId === created.id).length;
+      scene(created.faseActual ?? 0, {
+        titulo: created.origen === "directo" ? "Expediente creado" : activeRole === "admin" ? "Estudio creado" : "Solicitud enviada",
+        detalle: `${created.id} · ${n} ${n === 1 ? "suministro" : "suministros"}`,
+        desde: -1
+      });
+      return;
+    }
+    const moved = SUMINISTROS.filter(s => {
+      const p = prev.sums.get(s.id);
+      const c = now.sums.get(s.id);
+      return p && (c.phase > p.phase || (c.done && !p.done));
+    });
+    if (!moved.length) return;
+    const s = moved[0];
+    const before = prev.sums.get(s.id);
+    const after = now.sums.get(s.id);
+    const what = `${s.id} ${s.tipo}${moved.length > 1 ? ` y ${moved.length - 1} más` : ""}`;
+    if (after.done && !before.done) scene(PHASES.length - 1, { titulo: "Suministro finalizado", detalle: `${what} · todas las fases completadas`, completo: true });
+    else if (PHASES[before.phase].page !== PHASES[after.phase].page) scene(after.phase, { titulo: "Contrato firmado: pasa a expediente", detalle: what, desde: -1 });
+    else scene(after.phase, { titulo: `Fase ${PHASES[after.phase].num} · ${PHASES[after.phase].name}`, detalle: what });
+  }
+
   /* ---------- Notificaciones Toast ---------- */
+  let toastMsg = "";
+  let toastUntil = 0;
+  let toastTimer = null;
+  function keepToast(ms) {
+    toastUntil = Date.now() + ms;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => document.getElementById("globalToast")?.classList.remove("is-visible"), ms);
+  }
   function showToast(msg) {
+    // Se guarda fuera del DOM: casi siempre hay un renderApp() justo después y el aviso debe seguir visible
+    toastMsg = msg;
+    keepToast(3200);
     const toast = document.getElementById("globalToast");
     if (!toast) return;
     toast.textContent = msg;
     toast.classList.add("is-visible");
-    setTimeout(() => toast.classList.remove("is-visible"), 3200);
   }
 
   /* ---------- Asignación de Eventos Interactivos ---------- */
@@ -11559,9 +11965,9 @@
       const renumberSuministroRows = () => {
         suministrosWrap.querySelectorAll(".suministro-item-num").forEach((el, i) => { el.textContent = i + 1; });
       };
-      addSuministroBtn.addEventListener("click", () => {
+      const addSuministroRow = () => {
         suministroRowCount++;
-        const defaultDate = mainFechaInput ? mainFechaInput.value : "2026-11-30";
+        const defaultDate = mainFechaInput ? mainFechaInput.value : getDefaultFechaSolicitada();
         const holder = document.createElement("div");
         holder.innerHTML = renderCreateSuministroRowHTML(suministroRowCount, activeRole === "admin", defaultDate, true);
         const item = holder.firstElementChild;
@@ -11569,13 +11975,17 @@
         renumberSuministroRows();
         bindSuministroFileInputs(item);
         bindCreateAttachments(item);
+        item.classList.add("is-new-row");
         syncCreateExpSummary();
         item.querySelector("[data-remove-suministro]")?.addEventListener("click", () => {
           item.remove();
           renumberSuministroRows();
           syncCreateExpSummary();
         });
-      });
+        return item;
+      };
+      addSuministroBtn.addEventListener("click", addSuministroRow);
+      bindCreateFromDoc(document.getElementById("createExpedienteFullForm"), addSuministroRow);
     }
 
     // Constructor de Expediente: Envío del Formulario (Pantalla 1)
@@ -11594,7 +12004,7 @@
         const dest = (form.get("destinatarioFinal") || "").trim();
         const totals = readCreateExpTotals();
         const fechaObj = totals.last; // fecha objetivo del expediente = última entrega
-        const presupuesto = totals.budget ? formatEuro(totals.budget) : "En licitación";
+        const presupuesto = totals.budget ? formatEuro(totals.budget) : "En cotización";
 
         // Recopilar lotes de suministros (cada uno con sus adjuntos)
         const items = document.querySelectorAll("#suministrosContainer .suministro-item");
@@ -11834,11 +12244,13 @@
         const sum = SUMINISTROS.find(x => x.id === btn.dataset.sumId);
         if (!exp || !sum) return;
         const idx = Number(btn.dataset.orderState);
-        sum.estadoPedido = idx;
-        addExpedienteCambioLog(exp, { tipo: "Estado del pedido", suministro: sum.id, titulo: `${sum.id}: estado del pedido «${ORDER_STATES[idx].name}»` });
-        pushAutoNotice({ exp, sumId: sum.id, roles: ["cliente", "proveedor"], categoria: "Estado del pedido", tagClass: "complete", titulo: `${sum.id} (${sum.tipo}): ${ORDER_STATES[idx].name}`, descripcion: "SOFEIN ha actualizado el estado del pedido.", accion: "Ver expediente", tab: "deliverables" });
-        showToast(`✓ ${sum.id}: estado del pedido «${ORDER_STATES[idx].name}».`);
-        renderApp();
+        openOrderStateModal(exp, sum, idx, () => {
+          sum.estadoPedido = idx;
+          addExpedienteCambioLog(exp, { tipo: "Estado del pedido", suministro: sum.id, titulo: `${sum.id}: estado del pedido «${ORDER_STATES[idx].name}»` });
+          pushAutoNotice({ exp, sumId: sum.id, roles: ["cliente", "proveedor"], categoria: "Estado del pedido", tagClass: "complete", titulo: `${sum.id} (${sum.tipo}): ${ORDER_STATES[idx].name}`, descripcion: "SOFEIN ha actualizado el estado del pedido.", accion: "Ver expediente", tab: "deliverables" });
+          showToast(`✓ ${sum.id}: estado del pedido «${ORDER_STATES[idx].name}».`);
+          renderApp();
+        });
       });
     });
     document.querySelectorAll("[data-phase-bar]").forEach(btn => {

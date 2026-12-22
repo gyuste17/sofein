@@ -10415,3 +10415,237 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .acta-ratings-read { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .acta-ratings-read span { display: flex; flex-direction: column; padding: 6px 12px; border: 1px solid var(--entity-border, #e2e8f0); border-radius: 8px; min-width: 120px; }
 .acta-ratings-read small { color: var(--entity-muted, #64748b); font-size: 0.75rem; }
+
+/* ============================================================
+   v80 · Identidad por página, transiciones, tema oscuro y anchos
+   (reunión con Flor, 22 dic)
+   ============================================================ */
+
+/* 1. Un tono por página: título, ilustración, banda superior y entrada activa del menú.
+      Los botones y estados siguen en el verde de SOFEIN. */
+.admin-main { --page-tone: #1f7a43; }
+.admin-main[data-page="estudios"] { --page-tone: #1d6480; }
+.admin-main[data-page="expedientes"] { --page-tone: #17663a; }
+.admin-main[data-page="avisos"] { --page-tone: #a3620b; }
+.admin-main[data-page="suministros"] { --page-tone: #7b5534; }
+.admin-main[data-page="clientes"] { --page-tone: #3c559c; }
+.admin-main[data-page="proveedores"] { --page-tone: #9b4a2b; }
+.admin-main[data-page="productos"] { --page-tone: #4c6170; }
+.admin-main[data-page="conformidades"] { --page-tone: #64509a; }
+.admin-main[data-page="sugerencias"] { --page-tone: #866c0c; }
+.admin-main[data-page="cotizaciones"] { --page-tone: #19706c; }
+.admin-main[data-page="contratos"] { --page-tone: #87406f; }
+[data-theme="dark"] .admin-main { --page-tone: #7fd694; }
+[data-theme="dark"] .admin-main[data-page="estudios"] { --page-tone: #7cc4e0; }
+[data-theme="dark"] .admin-main[data-page="expedientes"] { --page-tone: #7fd694; }
+[data-theme="dark"] .admin-main[data-page="avisos"] { --page-tone: #f0b95c; }
+[data-theme="dark"] .admin-main[data-page="suministros"] { --page-tone: #d9ae84; }
+[data-theme="dark"] .admin-main[data-page="clientes"] { --page-tone: #9fb4f2; }
+[data-theme="dark"] .admin-main[data-page="proveedores"] { --page-tone: #eda084; }
+[data-theme="dark"] .admin-main[data-page="productos"] { --page-tone: #a9c0cf; }
+[data-theme="dark"] .admin-main[data-page="conformidades"] { --page-tone: #bfadf3; }
+[data-theme="dark"] .admin-main[data-page="sugerencias"] { --page-tone: #e2cb66; }
+[data-theme="dark"] .admin-main[data-page="cotizaciones"] { --page-tone: #74d0c8; }
+[data-theme="dark"] .admin-main[data-page="contratos"] { --page-tone: #e3a3cd; }
+
+.admin-main { position: relative; isolation: isolate; }
+.admin-main .admin-view-head h1,
+.admin-main .admin-view-head.exp-head-clean h1 { color: var(--page-tone) !important; }
+.admin-main .admin-topbar { border-bottom-color: color-mix(in srgb, var(--page-tone) 26%, var(--entity-line)); }
+
+.page-backdrop {
+  position: absolute; z-index: -1; top: 68px; left: 0; right: 0; height: 300px;
+  overflow: hidden; pointer-events: none; color: var(--page-tone);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--page-tone) 13%, transparent), transparent);
+}
+.page-backdrop svg {
+  position: absolute; top: -8px; right: clamp(150px, 17vw, 340px); width: 330px; height: 170px; opacity: 0.2;
+  -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent); mask-image: linear-gradient(180deg, #000 55%, transparent);
+}
+[data-theme="dark"] .page-backdrop { background: linear-gradient(180deg, color-mix(in srgb, var(--page-tone) 15%, transparent), transparent); }
+[data-theme="dark"] .page-backdrop svg { opacity: 0.24; }
+@media (max-width: 760px) {
+  .page-backdrop { top: 56px; height: 190px; }
+  .page-backdrop svg { right: -40px; width: 230px; height: 120px; opacity: 0.15; }
+}
+
+/* 2. Transiciones */
+@keyframes view-enter { from { opacity: 0; transform: translateY(10px); } }
+@keyframes view-swap { from { opacity: 0; transform: translateX(12px); } }
+@keyframes backdrop-enter { from { opacity: 0; transform: translateX(28px); } }
+.admin-view.is-entering > :not(.page-backdrop) { animation: view-enter 0.28s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.admin-view.is-new-page > .page-backdrop svg { animation: backdrop-enter 0.55s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.admin-view .is-swapping { animation: view-swap 0.26s cubic-bezier(0.2, 0.7, 0.3, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .admin-view.is-entering > *, .admin-view.is-new-page > .page-backdrop svg, .admin-view .is-swapping { animation: none; }
+}
+
+/* 3. Tema oscuro: verdes profundos con capas y degradado, en lugar de casi negro */
+:root[data-theme="dark"] {
+  --screen-title-color: #a5e3b2;
+  --entity-bg: #101b17; --entity-panel: #182721; --entity-panel-2: #1f322a; --entity-sidebar: #0c1713;
+  --entity-text: #eef5f0; --entity-muted: #a9bcb1; --entity-faint: #859b8f;
+  --entity-line: rgba(205, 232, 216, 0.13); --entity-line-strong: rgba(205, 232, 216, 0.24);
+  --entity-accent: #72cf85; --entity-accent-ink: #08200f; --entity-accent-soft: rgba(114, 207, 133, 0.14);
+  --entity-shadow: 0 14px 34px rgba(0, 0, 0, 0.26);
+}
+[data-theme="dark"] .admin-main {
+  background:
+    radial-gradient(900px 620px at 100% 0%, color-mix(in srgb, var(--page-tone) 11%, transparent), transparent 70%),
+    radial-gradient(1000px 700px at 0% 100%, rgba(46, 128, 88, 0.17), transparent 70%),
+    linear-gradient(160deg, #14231d 0%, #101b17 55%, #0d1714 100%);
+  background-attachment: fixed;
+}
+[data-theme="dark"] .admin-sidebar { background: linear-gradient(180deg, #13251d 0%, #0b1511 100%); }
+[data-theme="dark"] .admin-topbar { background: rgba(17, 29, 24, 0.86); backdrop-filter: blur(12px); }
+
+/* 4. Crear estudio o expediente: dos columnas en pantallas anchas */
+.create-exp-aside { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.create-exp-final-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 10px; }
+[data-theme="light"] .create-exp-card { box-shadow: 0 4px 18px rgba(21, 62, 36, 0.07); }
+@media (min-width: 1240px) {
+  .create-exp-wrap { max-width: none; display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+  .create-exp-wrap > * { grid-column: 1; }
+  .create-exp-wrap > .create-exp-aside { grid-column: 2; grid-row: 1 / span 4; position: sticky; top: 88px; }
+  .create-direct-intro { max-width: none; }
+}
+
+/* 5. Sugerencias: el formulario ocupa el ancho de la página */
+.sug-form { max-width: none; }
+.sug-form-body { display: grid; gap: 14px; }
+@media (min-width: 1100px) {
+  .sug-form-body { grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); column-gap: 28px; align-items: start; }
+  .sug-form-body > * { grid-column: 2; }
+  .sug-form-body > :nth-child(1), .sug-form-body > :nth-child(2) { grid-column: 1; }
+  .sug-form-body > :nth-child(3) { grid-row: 1; }
+  .sug-form-body > .sug-sender { grid-row: 2; align-self: start; }
+  .sug-form-body > .sug-form-foot { grid-column: 1 / -1; }
+}
+
+/* 6. «Pendiente»: el punto naranja, en línea con el texto */
+.exp-v2-card .exp-v2-pending { display: grid !important; grid-template-columns: 7px minmax(0, 1fr); align-items: start; gap: 8px; }
+.exp-v2-card .exp-v2-pending .exp-v2-pending-dot { margin-top: 0.42em; }
+
+/* 7. Fases legibles sobre el nuevo fondo oscuro */
+[data-theme="dark"] .exp-v2-phase-row[class*="phase-tone-"], [data-theme="dark"] .exp-sum-tooltip-phase[class*="phase-tone-"] { --phase-color: #7fd694; }
+
+/* ============================================================
+   v81 · Crear desde documento
+   ============================================================ */
+.create-doc { display: grid; gap: 10px; border: 1.5px dashed color-mix(in srgb, var(--entity-accent) 45%, transparent); transition: border-color 0.18s ease, background-color 0.18s ease; }
+.create-doc.is-over { border-style: solid; border-color: var(--entity-accent); background-color: color-mix(in srgb, var(--entity-accent) 12%, transparent); }
+.create-doc-drop { display: flex; align-items: center; gap: 14px; }
+.create-doc-icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; color: var(--entity-accent); background: color-mix(in srgb, var(--entity-accent) 14%, transparent); }
+.create-doc-text { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 0.84rem; color: var(--entity-muted); }
+.create-doc-text strong { font-size: 0.98rem; color: var(--entity-text); }
+.create-doc-legal { display: flex; align-items: center; gap: 6px; font-size: 0.74rem; color: var(--entity-muted); }
+.create-doc-legal svg { flex: none; }
+.create-doc-status:empty { display: none; }
+.create-doc-status { display: grid; gap: 8px; font-size: 0.84rem; color: var(--entity-text); }
+.create-doc .create-doc-status p { color: var(--entity-text); font-size: 0.84rem; display: flex; align-items: flex-start; gap: 8px; margin: 0; overflow-wrap: anywhere; }
+.create-doc-status p > svg { flex: none; margin-top: 0.2em; color: var(--entity-accent); }
+.create-doc[data-state="error"] .create-doc-status p { color: #b4432f; }
+[data-theme="dark"] .create-doc[data-state="error"] .create-doc-status p { color: #ff9d8a; }
+.create-doc-avisos { padding: 10px 14px; border-left: 3px solid #e08a1e; border-radius: 6px; background: color-mix(in srgb, #e08a1e 10%, transparent); }
+.create-doc-avisos ul { margin: 4px 0 0; padding-left: 18px; }
+.create-doc-avisos li { margin: 2px 0; overflow-wrap: anywhere; }
+.create-doc-spinner { flex: none; width: 15px; height: 15px; margin-top: 0.12em; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--entity-accent) 30%, transparent); border-top-color: var(--entity-accent); animation: createDocSpin 0.8s linear infinite; }
+@keyframes createDocSpin { to { transform: rotate(360deg); } }
+.create-exp-wrap .is-doc-filled { border-color: var(--entity-accent) !important; box-shadow: 0 0 0 1px var(--entity-accent); }
+@media (min-width: 1240px) { .create-exp-wrap > .create-exp-aside { grid-row: 1 / span 5; } }
+@media (max-width: 560px) {
+  .create-doc-drop { flex-wrap: wrap; }
+  .create-doc-drop .admin-quiet-button { width: 100%; justify-content: center; }
+  .create-doc-text { flex-basis: calc(100% - 60px); }
+}
+@media (prefers-reduced-motion: reduce) { .create-doc-spinner { animation-duration: 2.4s; } }
+
+/* ============================================================
+   v82 · Barra de estado del pedido y animaciones
+   ============================================================ */
+/* 1. Barra: nombres dentro cuando caben; si no, el número y el nombre al pasar el ratón */
+.order-status-wrap { container-type: inline-size; }
+.order-status-wrap > .exp-v2-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.order-status-help { margin-left: auto; font-style: normal; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--entity-muted); }
+.order-status-bar { border-radius: 999px; background: var(--entity-panel-2); }
+.order-status-bar .exp-phase-seg { height: 26px; cursor: default; }
+.order-status-bar button.exp-phase-seg { cursor: pointer; }
+.order-status-bar button.exp-phase-seg:not(.is-done):hover { background: var(--entity-accent-soft); color: var(--entity-text); }
+.order-status-bar .exp-phase-seg > span { white-space: nowrap; }
+.order-status-name { display: none; font-style: normal; font-weight: 600; }
+@container (min-width: 980px) { .order-status-name { display: inline; } }
+.order-status-bar .exp-phase-seg.is-filling { animation: seg-fill 0.42s cubic-bezier(0.3, 0.7, 0.3, 1) calc(var(--i) * 0.11s + 0.12s) backwards; }
+@keyframes seg-fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@media (max-width: 560px) {
+  .order-status-help { display: none; }
+  .order-status-bar .exp-phase-seg:first-child .exp-phase-tip { left: 0; transform: none; }
+  .order-status-bar .exp-phase-seg:nth-last-child(-n+3) .exp-phase-tip { left: auto; right: 0; transform: none; }
+}
+
+/* 2. Escena al crear y al pasar de fase */
+.hito { position: fixed; z-index: 400; inset: 0; display: grid; place-items: center; padding: 20px; pointer-events: none;
+  background: color-mix(in srgb, var(--entity-bg) 55%, transparent); animation: hito-fondo 0.22s ease-out; }
+.hito-tarjeta { width: min(520px, 100%); padding: 26px 30px 24px; border-radius: 16px; border: 1px solid var(--entity-line-strong); background: var(--entity-panel); box-shadow: 0 24px 60px rgba(8, 32, 18, 0.24); text-align: center; animation: hito-entra 0.34s cubic-bezier(0.2, 0.9, 0.3, 1); overflow: hidden; }
+.hito-titulo { display: block; font-size: 1.22rem; letter-spacing: -0.01em; color: var(--entity-text); }
+.hito-detalle { display: block; margin-top: 4px; font-size: 0.86rem; color: var(--entity-muted); }
+.hito-via { position: relative; height: 92px; margin-top: 14px; }
+.hito-railes, .hito-recorrido { position: absolute; left: 0; top: 46px; height: 4px; border-radius: 4px; }
+.hito-railes { right: 0; background: repeating-linear-gradient(90deg, var(--entity-line-strong) 0 7px, transparent 7px 14px); }
+.hito-recorrido { width: 0; background: var(--entity-accent); }
+.hito-tren { position: absolute; top: 14px; width: 64px; margin-left: -32px; color: var(--entity-accent); line-height: 0; }
+.hito-tren circle { fill: var(--entity-text); }
+.hito-ventana { fill: var(--entity-panel); opacity: 0.9; }
+.hito-estacion { position: absolute; top: 48px; transform: translate(-50%, -50%); }
+.hito-estacion b { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--entity-line-strong); background: var(--entity-panel); color: transparent; transition: background-color 0.2s, border-color 0.2s; }
+.hito-estacion small { position: absolute; top: 27px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 130px; font-size: 0.74rem; line-height: 1.2; color: var(--entity-muted); }
+.hito-estacion.is-hecha b { background: var(--entity-accent); border-color: var(--entity-accent); color: var(--entity-accent-ink); }
+.hito-estacion.is-hecha path { stroke-dasharray: 1; animation: trazo 0.32s ease-out; }
+.hito-estacion.is-actual b { border-color: var(--entity-accent); animation: hito-llega 0.6s ease-out; }
+.hito-estacion.is-actual small { color: var(--entity-text); font-weight: 700; }
+.hito.is-saliendo { opacity: 0; transition: opacity 0.22s ease-in; }
+@keyframes hito-fondo { from { opacity: 0; } }
+@keyframes hito-entra { from { opacity: 0; transform: translateY(14px) scale(0.97); } }
+@keyframes hito-llega { 0% { box-shadow: 0 0 0 0 var(--entity-accent); } 100% { box-shadow: 0 0 0 14px transparent; } }
+@keyframes trazo { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+/* 3. Entrada escalonada de tarjetas y filas, solo al entrar en la página o al filtrar */
+@keyframes item-enter { from { opacity: 0; transform: translateY(12px); } }
+.is-entering .admin-exp-list > *, .admin-exp-list.is-filtering > *, .is-entering .dossier-sum-card, .is-entering .dossier-step,
+.is-entering .admin-doc-row, .is-entering .suministros-row, .is-entering .b2b-dir-table tbody tr, .is-entering .create-exp-card {
+  animation: item-enter 0.36s cubic-bezier(0.2, 0.7, 0.3, 1) backwards; animation-delay: 0.32s;
+}
+.is-entering :is(.admin-exp-list > *, .dossier-sum-card, .dossier-step, .admin-doc-row, .suministros-row, .b2b-dir-table tbody tr, .create-exp-card):nth-child(1), .is-filtering > :nth-child(1) { animation-delay: 0.04s; }
+.is-entering :is(.admin-exp-list > *, .dossier-sum-card, .dossier-step, .admin-doc-row, .suministros-row, .b2b-dir-table tbody tr, .create-exp-card):nth-child(2), .is-filtering > :nth-child(2) { animation-delay: 0.09s; }
+.is-entering :is(.admin-exp-list > *, .dossier-sum-card, .dossier-step, .admin-doc-row, .suministros-row, .b2b-dir-table tbody tr, .create-exp-card):nth-child(3), .is-filtering > :nth-child(3) { animation-delay: 0.14s; }
+.is-entering :is(.admin-exp-list > *, .dossier-sum-card, .dossier-step, .admin-doc-row, .suministros-row, .b2b-dir-table tbody tr, .create-exp-card):nth-child(4), .is-filtering > :nth-child(4) { animation-delay: 0.19s; }
+.is-entering :is(.admin-exp-list > *, .dossier-sum-card, .dossier-step, .admin-doc-row, .suministros-row, .b2b-dir-table tbody tr, .create-exp-card):nth-child(5), .is-filtering > :nth-child(5) { animation-delay: 0.24s; }
+.is-entering :is(.admin-exp-list > *, .dossier-sum-card, .dossier-step, .admin-doc-row, .suministros-row, .b2b-dir-table tbody tr, .create-exp-card):nth-child(6), .is-filtering > :nth-child(6) { animation-delay: 0.28s; }
+
+/* 4. La ilustración de cada página se dibuja al entrar */
+.admin-view.is-new-page > .page-backdrop svg { animation: none; }
+.admin-view.is-new-page > .page-backdrop svg * { stroke-dasharray: 1; animation: trazo 1.1s cubic-bezier(0.4, 0, 0.2, 1); }
+
+/* 5. Menú lateral */
+#appSidebar .admin-nav-link { position: relative; }
+.nav-rail { position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: #7cdd65; }
+.is-bumped { animation: bump 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes bump { 35% { transform: scale(1.45); } }
+
+/* 6. Botones, tarjetas, ventanas y avisos */
+.admin-primary-button, .admin-quiet-button { transition: background-color 0.16s, border-color 0.16s, box-shadow 0.16s, transform 0.12s; }
+.admin-primary-button:not(:disabled):hover { box-shadow: 0 6px 16px color-mix(in srgb, var(--entity-accent) 32%, transparent); }
+:is(.admin-primary-button, .admin-quiet-button, .entity-scope-pill, .suministro-add-btn):not(:disabled):active { transform: scale(0.97); }
+.admin-primary-button svg { transition: transform 0.18s; }
+.admin-primary-button:not(:disabled):hover svg { transform: scale(1.14); }
+.dossier-sum-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(8, 32, 18, 0.08); }
+.procurement-modal-backdrop { animation: hito-fondo 0.18s ease-out; }
+.admin-toast { transition: opacity 0.24s, transform 0.32s cubic-bezier(0.2, 1.3, 0.4, 1); }
+.suministro-item.is-new-row { animation: item-enter 0.36s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.create-exp-wrap .is-doc-filled { animation: doc-glow 0.7s ease-out calc(var(--i, 0) * 0.06s) backwards; }
+@keyframes doc-glow { from { box-shadow: 0 0 0 0 transparent; } 45% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--entity-accent) 35%, transparent); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .order-status-bar .exp-phase-seg, .admin-exp-list > *, .dossier-sum-card, .dossier-step, .admin-doc-row, .suministros-row, .b2b-dir-table tbody tr, .create-exp-card,
+  .page-backdrop svg *, .is-bumped, .procurement-modal-backdrop, .procurement-modal, .suministro-item, .is-doc-filled { animation: none !important; }
+  .admin-toast, .admin-primary-button, .admin-primary-button svg, .dossier-sum-card { transition: none !important; }
+}
