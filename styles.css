@@ -10415,3 +10415,116 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .acta-ratings-read { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .acta-ratings-read span { display: flex; flex-direction: column; padding: 6px 12px; border: 1px solid var(--entity-border, #e2e8f0); border-radius: 8px; min-width: 120px; }
 .acta-ratings-read small { color: var(--entity-muted, #64748b); font-size: 0.75rem; }
+
+/* ============================================================
+   v80 · Identidad por página, transiciones, tema oscuro y anchos
+   (reunión con Flor, 22 dic)
+   ============================================================ */
+
+/* 1. Un tono por página: título, ilustración, banda superior y entrada activa del menú.
+      Los botones y estados siguen en el verde de SOFEIN. */
+.admin-main { --page-tone: #1f7a43; }
+.admin-main[data-page="estudios"] { --page-tone: #1d6480; }
+.admin-main[data-page="expedientes"] { --page-tone: #17663a; }
+.admin-main[data-page="avisos"] { --page-tone: #a3620b; }
+.admin-main[data-page="suministros"] { --page-tone: #7b5534; }
+.admin-main[data-page="clientes"] { --page-tone: #3c559c; }
+.admin-main[data-page="proveedores"] { --page-tone: #9b4a2b; }
+.admin-main[data-page="productos"] { --page-tone: #4c6170; }
+.admin-main[data-page="conformidades"] { --page-tone: #64509a; }
+.admin-main[data-page="sugerencias"] { --page-tone: #866c0c; }
+.admin-main[data-page="cotizaciones"] { --page-tone: #19706c; }
+.admin-main[data-page="contratos"] { --page-tone: #87406f; }
+[data-theme="dark"] .admin-main { --page-tone: #7fd694; }
+[data-theme="dark"] .admin-main[data-page="estudios"] { --page-tone: #7cc4e0; }
+[data-theme="dark"] .admin-main[data-page="expedientes"] { --page-tone: #7fd694; }
+[data-theme="dark"] .admin-main[data-page="avisos"] { --page-tone: #f0b95c; }
+[data-theme="dark"] .admin-main[data-page="suministros"] { --page-tone: #d9ae84; }
+[data-theme="dark"] .admin-main[data-page="clientes"] { --page-tone: #9fb4f2; }
+[data-theme="dark"] .admin-main[data-page="proveedores"] { --page-tone: #eda084; }
+[data-theme="dark"] .admin-main[data-page="productos"] { --page-tone: #a9c0cf; }
+[data-theme="dark"] .admin-main[data-page="conformidades"] { --page-tone: #bfadf3; }
+[data-theme="dark"] .admin-main[data-page="sugerencias"] { --page-tone: #e2cb66; }
+[data-theme="dark"] .admin-main[data-page="cotizaciones"] { --page-tone: #74d0c8; }
+[data-theme="dark"] .admin-main[data-page="contratos"] { --page-tone: #e3a3cd; }
+
+.admin-main { position: relative; isolation: isolate; }
+.admin-main .admin-view-head h1,
+.admin-main .admin-view-head.exp-head-clean h1 { color: var(--page-tone) !important; }
+.admin-main .admin-topbar { border-bottom-color: color-mix(in srgb, var(--page-tone) 26%, var(--entity-line)); }
+
+.page-backdrop {
+  position: absolute; z-index: -1; top: 68px; left: 0; right: 0; height: 300px;
+  overflow: hidden; pointer-events: none; color: var(--page-tone);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--page-tone) 13%, transparent), transparent);
+}
+.page-backdrop svg {
+  position: absolute; top: -8px; right: clamp(150px, 17vw, 340px); width: 330px; height: 170px; opacity: 0.2;
+  -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent); mask-image: linear-gradient(180deg, #000 55%, transparent);
+}
+[data-theme="dark"] .page-backdrop { background: linear-gradient(180deg, color-mix(in srgb, var(--page-tone) 15%, transparent), transparent); }
+[data-theme="dark"] .page-backdrop svg { opacity: 0.24; }
+@media (max-width: 760px) {
+  .page-backdrop { top: 56px; height: 190px; }
+  .page-backdrop svg { right: -40px; width: 230px; height: 120px; opacity: 0.15; }
+}
+
+/* 2. Transiciones */
+@keyframes view-enter { from { opacity: 0; transform: translateY(10px); } }
+@keyframes view-swap { from { opacity: 0; transform: translateX(12px); } }
+@keyframes backdrop-enter { from { opacity: 0; transform: translateX(28px); } }
+.admin-view.is-entering > :not(.page-backdrop) { animation: view-enter 0.28s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.admin-view.is-new-page > .page-backdrop svg { animation: backdrop-enter 0.55s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.admin-view .is-swapping { animation: view-swap 0.26s cubic-bezier(0.2, 0.7, 0.3, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .admin-view.is-entering > *, .admin-view.is-new-page > .page-backdrop svg, .admin-view .is-swapping { animation: none; }
+}
+
+/* 3. Tema oscuro: verdes profundos con capas y degradado, en lugar de casi negro */
+:root[data-theme="dark"] {
+  --screen-title-color: #a5e3b2;
+  --entity-bg: #101b17; --entity-panel: #182721; --entity-panel-2: #1f322a; --entity-sidebar: #0c1713;
+  --entity-text: #eef5f0; --entity-muted: #a9bcb1; --entity-faint: #859b8f;
+  --entity-line: rgba(205, 232, 216, 0.13); --entity-line-strong: rgba(205, 232, 216, 0.24);
+  --entity-accent: #72cf85; --entity-accent-ink: #08200f; --entity-accent-soft: rgba(114, 207, 133, 0.14);
+  --entity-shadow: 0 14px 34px rgba(0, 0, 0, 0.26);
+}
+[data-theme="dark"] .admin-main {
+  background:
+    radial-gradient(900px 620px at 100% 0%, color-mix(in srgb, var(--page-tone) 11%, transparent), transparent 70%),
+    radial-gradient(1000px 700px at 0% 100%, rgba(46, 128, 88, 0.17), transparent 70%),
+    linear-gradient(160deg, #14231d 0%, #101b17 55%, #0d1714 100%);
+  background-attachment: fixed;
+}
+[data-theme="dark"] .admin-sidebar { background: linear-gradient(180deg, #13251d 0%, #0b1511 100%); }
+[data-theme="dark"] .admin-topbar { background: rgba(17, 29, 24, 0.86); backdrop-filter: blur(12px); }
+
+/* 4. Crear estudio o expediente: dos columnas en pantallas anchas */
+.create-exp-aside { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.create-exp-final-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 10px; }
+[data-theme="light"] .create-exp-card { box-shadow: 0 4px 18px rgba(21, 62, 36, 0.07); }
+@media (min-width: 1240px) {
+  .create-exp-wrap { max-width: none; display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+  .create-exp-wrap > * { grid-column: 1; }
+  .create-exp-wrap > .create-exp-aside { grid-column: 2; grid-row: 1 / span 4; position: sticky; top: 88px; }
+  .create-direct-intro { max-width: none; }
+}
+
+/* 5. Sugerencias: el formulario ocupa el ancho de la página */
+.sug-form { max-width: none; }
+.sug-form-body { display: grid; gap: 14px; }
+@media (min-width: 1100px) {
+  .sug-form-body { grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); column-gap: 28px; align-items: start; }
+  .sug-form-body > * { grid-column: 2; }
+  .sug-form-body > :nth-child(1), .sug-form-body > :nth-child(2) { grid-column: 1; }
+  .sug-form-body > :nth-child(3) { grid-row: 1; }
+  .sug-form-body > .sug-sender { grid-row: 2; align-self: start; }
+  .sug-form-body > .sug-form-foot { grid-column: 1 / -1; }
+}
+
+/* 6. «Pendiente»: el punto naranja, en línea con el texto */
+.exp-v2-card .exp-v2-pending { display: grid !important; grid-template-columns: 7px minmax(0, 1fr); align-items: start; gap: 8px; }
+.exp-v2-card .exp-v2-pending .exp-v2-pending-dot { margin-top: 0.42em; }
+
+/* 7. Fases legibles sobre el nuevo fondo oscuro */
+[data-theme="dark"] .exp-v2-phase-row[class*="phase-tone-"], [data-theme="dark"] .exp-sum-tooltip-phase[class*="phase-tone-"] { --phase-color: #7fd694; }

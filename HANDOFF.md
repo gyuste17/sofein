@@ -2,6 +2,17 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-22 · Claude · rama `claude/project-thread-b9q3ui` · Reunión con Flor, lote 1: estética (v80)
+
+**Sin publicar en producción.** Guillermo dio el «adelante» a los lotes 1 y 2 en versión de prueba.
+- Identidad por página: tono propio (`--page-tone`, por `data-page` en `.admin-main`) e ilustración ferroviaria de fondo (`PAGE_ART`, `getPageIdentity`). Los botones siguen en verde SOFEIN.
+- Transiciones (`playViewTransition`): fundido al cambiar de página, suministro, fase, pestaña o paso del selector. Respeta «reducir movimiento».
+- Tema oscuro nuevo: verdes por capas con degradado.
+- Crear estudio/expediente a dos columnas en pantallas anchas, con resumen y acciones siempre visibles. Sugerencias a todo el ancho.
+- «En licitación» → «En cotización», punto naranja de «Pendiente» alineado, fecha solicitada por defecto a 60 días vista, título «Clientes» o «Proveedores» según la entrada del menú.
+
+**Pendiente (notas del 22 dic):** lote 2 (crear desde documento), lote 3 (crear estudio), lote 4 (catálogos) y lote 5 (lógica). Falta que Guillermo diga cómo se sustituye el margen y los listados de Flor para «Detalle».
+
 ## 2026-12-10 · Claude · rama `claude/project-thread-go0iww` · Ajustes de Ángel por email (v79)
 
 - Preselección: cuando el cliente confirma, SOFEIN ve sus elegidos marcados y puede añadir o quitar proveedores antes de pedir las ofertas (`matching.solicitudSofein` → al emitir, `preseleccionCliente` guarda lo del cliente).

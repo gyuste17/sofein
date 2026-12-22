@@ -3213,7 +3213,7 @@
           </div>
         </div>
         <form class="b2b-profile-card sug-form" id="sugerenciaForm" novalidate>
-          <div class="b2b-profile-card-body" style="display:grid;gap:14px">
+          <div class="b2b-profile-card-body sug-form-body">
             <label class="create-exp-label">
               Título de la sugerencia
               <input class="create-exp-input" name="titulo" maxlength="140" required placeholder="Ej: Aviso antes de que caduque un certificado" />
@@ -3601,7 +3601,7 @@
     const player = PLAYERS[activeRole];
     const roleNotices = NOTICES.filter(n => canRoleSeeNotice(n, activeRole));
     const unreadCount = roleNotices.filter(n => !completedNotices.has(n.id)).length;
-    const sectionName = activeSection === "perfil" ? "Perfil corporativo"
+    const sectionName = activeSection === "nuevo" ? (activeRole === "admin" ? "Nuevo estudio" : "Solicitar estudio") : activeSection === "perfil" ? "Perfil corporativo"
       : activeSection === "sugerencias" ? "Sugerencias"
       : activeSection === "directorio" ? "Directorio"
       : activeSection === "selector" ? (activeRole === "proveedor" ? "Cotización" : "Selector de Proveedores")
@@ -3783,6 +3783,13 @@
   }
 
   let createDirectMode = false; // Expediente desde cero (A2/B2): pide proveedor, precio y entrega acordados
+  // Fecha solicitada por defecto: dentro de 60 días (antes era una fecha fija que ya había pasado)
+  function getDefaultFechaSolicitada() {
+    const d = new Date();
+    d.setDate(d.getDate() + 60);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
   function renderCreateSuministroRowHTML(idx, isRoleAdmin, defaultDate, removable) {
     const directo = createDirectMode && isRoleAdmin;
     return `
@@ -4029,7 +4036,7 @@
           </div>
 
           <div id="suministrosContainer" style="display:grid;gap:12px">
-            ${renderCreateSuministroRowHTML(1, isRoleAdmin, "2026-11-30", false)}
+            ${renderCreateSuministroRowHTML(1, isRoleAdmin, getDefaultFechaSolicitada(), false)}
           </div>
 
           <button class="suministro-add-btn" type="button" id="addSuministroRowBtn">
@@ -4065,14 +4072,15 @@
           </div>
         </section>
 
-        <!-- Resumen calculado a partir de los suministros -->
+        <!-- Columna lateral (pantallas anchas): resumen y acciones siempre a la vista -->
+        <aside class="create-exp-aside">
         <section class="create-exp-card create-exp-summary" id="createExpSummary">
           <div class="create-exp-card-head"><div><h3>${icon("activity", 18)} Resumen del ${directo ? "expediente" : "estudio"}</h3></div></div>
           <div data-summary="lines"></div>
         </section>
 
         <!-- Acciones Finales -->
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:10px">
+        <div class="create-exp-final-actions">
           <button class="admin-quiet-button" type="button" data-go="${directo ? '#admin/expedientes' : isRoleAdmin ? '#admin/estudios' : '#cliente/estudios'}">
             ← ${directo ? "Expedientes" : "Estudios"}
           </button>
@@ -4080,6 +4088,7 @@
             ${icon("check", 16)} Revisar y ${isRoleAdmin ? "crear" : "enviar"}
           </button>
         </div>
+        </aside>
       </form>
     `;
   }
@@ -9655,7 +9664,7 @@
         <div class="admin-view-head" style="margin-bottom:22px">
           <div class="b2b-dir-header-title">
             <h1 style="margin:0;font-size:1.75rem;font-weight:600;display:flex;align-items:center;gap:10px;letter-spacing:-0.03em">
-              Clientes y Proveedores
+              ${({ proveedores: "Proveedores", clientes: "Clientes" })[directorioTypeFilter] || "Clientes y Proveedores"}
               <span class="dir-count-pill" style="font-size:0.8rem;height:24px;padding:0 8px;border-radius:12px;background:var(--entity-panel-2);border:1px solid var(--entity-line);color:var(--entity-text);font-weight:600">
                 ${currentTotalCount}
               </span>
@@ -10894,6 +10903,46 @@
     `;
   }
 
+  /* ---------- Identidad de cada página (v80): tono propio + ilustración ferroviaria de fondo ---------- */
+  const PAGE_ART = {
+    // Plano de trazado con lupa
+    estudios: '<path d="M20 130h230M20 100h150M20 70h110M60 40v110M110 40v110M160 90v60"/><path d="M30 142C90 128 120 60 210 52"/><path d="M36 150C98 136 128 70 214 62"/><circle cx="232" cy="78" r="42"/><path d="m262 108 38 40"/><path d="M212 78h40M232 58v40"/>',
+    // Vía en perspectiva
+    expedientes: '<path d="M60 160 150 30M260 160 170 30"/><path d="M44 160 144 30M276 160 176 30"/><path d="M46 150h228M66 126h188M84 104h152M98 84h124M110 67h100M120 53h80M128 41h64"/>',
+    // Señal ferroviaria
+    avisos: '<path d="M230 160V96M214 160h32"/><rect x="208" y="16" width="44" height="82" rx="20"/><circle cx="230" cy="38" r="10"/><circle cx="230" cy="58" r="10"/><circle cx="230" cy="78" r="10"/><path d="M186 30c-12 16-12 38 0 54M168 20c-18 22-18 52 0 74M274 30c12 16 12 38 0 54M292 20c18 22 18 52 0 74"/>',
+    // Acopio de traviesas
+    suministros: '<path d="M70 150h220M70 128h220M92 106h176M92 84h176M114 62h132M114 40h132"/><path d="M70 128v22M110 128v22M150 128v22M190 128v22M230 128v22M290 128v22M92 84v22M136 84v22M180 84v22M224 84v22M268 84v22M114 40v22M158 40v22M202 40v22M246 40v22"/>',
+    // Estación
+    clientes: '<path d="M60 150h240M80 150V84h200v66M66 84l114-46 114 46z"/><circle cx="180" cy="66" r="10"/><path d="M180 60v6l5 3M104 150v-42h26v42M150 150v-42h26v42M196 150v-42h26v42M242 108h22v22h-22z"/>',
+    // Vagón de mercancías
+    proveedores: '<path d="M50 120h240V60H50zM30 126h280M30 112h20M290 112h20"/><path d="M90 60v60M130 60v60M170 60v60M210 60v60M250 60v60"/><circle cx="90" cy="138" r="12"/><circle cx="124" cy="138" r="12"/><circle cx="216" cy="138" r="12"/><circle cx="250" cy="138" r="12"/><path d="M20 152h300"/>',
+    // Perfil de carril acotado
+    productos: '<path d="M146 30h68c8 0 10 6 10 14s-4 12-14 14l-18 6v56l40 14c6 2 8 6 8 14H120c0-8 2-12 8-14l40-14V64l-18-6c-10-2-14-6-14-14s2-14 10-14z"/><path d="M96 30v118M90 30h12M90 148h12M120 162h120M120 156v12M240 156v12"/>',
+    // Certificado con sello
+    conformidades: '<path d="M80 26h140v104H80zM100 50h84M100 68h100M100 86h60"/><path d="M236 70l34 12v26c0 22-14 36-34 46-20-10-34-24-34-46V82z"/><path d="m220 110 12 12 20-24"/>',
+    // Farol
+    sugerencias: '<path d="M196 116c-20-12-32-30-32-50a46 46 0 0 1 92 0c0 20-12 38-32 50v12h-28zM196 138h28M200 148h20M210 116V84l-12-12M210 84l12-12"/><path d="M210 8V2M144 66h-10M276 66h10M162 20l-7-7M258 20l7-7"/>',
+    // Comparativa de ofertas
+    cotizaciones: '<path d="M60 150h240M84 150V96h34v54M140 150V62h34v88M196 150V80h34v70M252 150V44h34v106"/><path d="M84 84l56-34 56 18 78-44M262 22l12 2-4 12"/>',
+    // Documento con firma
+    contratos: '<path d="M110 18h112l34 34v106H110zM222 18v34h34M132 58h66M132 76h100M132 94h100"/><path d="M136 136c10-22 20-22 18-6s10 8 16-2 10 8 18 2 18-4 30-4"/>'
+  };
+  const PAGE_IDENTITY = {
+    nuevo: "estudios", selector: "cotizaciones", pasaporte: "conformidades", certificado: "conformidades",
+    documentacion: "contratos", perfil: "clientes", administracion: "clientes", overview: "expedientes"
+  };
+  function getPageIdentity() {
+    if (activeRole === "destinatario") return "conformidades";
+    if (activeSection === "directorio") return directorioTypeFilter === "proveedores" ? "proveedores" : "clientes";
+    if (activeRole === "proveedor" && activeSection === "perfil") return "proveedores";
+    if (PAGE_ART[activeSection]) return activeSection;
+    return PAGE_IDENTITY[activeSection] || "expedientes";
+  }
+  function renderPageBackdrop(page) {
+    return `<div class="page-backdrop" aria-hidden="true"><svg viewBox="0 0 330 170" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${PAGE_ART[page]}</svg></div>`;
+  }
+
   /* ---------- Render Principal ---------- */
   function renderApp() {
     parseHash();
@@ -10901,6 +10950,7 @@
     const currentRouteKey = `${activeRole}/${activeSection}/${activeParam || ""}`;
     const routeChanged = previousRouteKey !== currentRouteKey;
     previousRouteKey = currentRouteKey;
+    const page = getPageIdentity();
 
     let viewHTML = "";
     if (activeRole === "admin") {
@@ -10919,9 +10969,10 @@
     appRoot.innerHTML = `
       ${renderSidebar()}
       <div class="admin-scrim" id="adminScrim" aria-hidden="true"></div>
-      <div class="admin-main">
+      <div class="admin-main" data-page="${page}">
         ${renderTopbar()}
         <main class="admin-view">
+          ${renderPageBackdrop(page)}
           ${viewHTML}
         </main>
         <div class="admin-toast" id="globalToast" role="status" aria-live="polite"></div>
@@ -10930,8 +10981,9 @@
     `;
 
     bindEvents();
+    playViewTransition(routeChanged, page);
     if (routeChanged) {
-      window.scrollTo(0, 0);
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     }
     if (pendingScrollAnchor) {
       const anchorId = pendingScrollAnchor;
@@ -10949,6 +11001,34 @@
           setTimeout(() => { targetCard.style.outline = ""; }, 2500);
         }
       }, 120);
+    }
+  }
+
+  /* ---------- Transiciones (v80): fundido al entrar en otra página, suministro, fase o pestaña ----------
+     Solo se anima lo que cambia de verdad; guardar un dato en la misma pantalla no dispara nada. */
+  let lastViewState = null;
+  function playViewTransition(routeChanged, page) {
+    const state = { page, dir: directorioTypeFilter, sum: activeDossierSuministroId, phase: activeDossierPhase, tab: activeDossierTab, step: `${selectorSumParam || ""}/${selectorViewStep || ""}` };
+    const prev = lastViewState;
+    lastViewState = state;
+    const main = document.querySelector("main.admin-view");
+    if (!main) return;
+    if (!prev || routeChanged || prev.page !== state.page || prev.dir !== state.dir) {
+      main.classList.add("is-entering");
+      if (!prev || prev.page !== state.page) main.classList.add("is-new-page");
+      return;
+    }
+    const phases = document.getElementById("dossierAnchorPhases");
+    const tabs = document.getElementById("dossierAnchorTabs");
+    if (activeSection === "selector") {
+      if (prev.step !== state.step) main.classList.add("is-entering");
+    } else if (prev.sum !== state.sum && phases) {
+      // Cambia el suministro: se renueva todo lo que cuelga de él
+      let el = phases;
+      while (el) { el.classList.add("is-swapping"); el = el.nextElementSibling; }
+    } else if ((prev.phase !== state.phase || prev.tab !== state.tab) && tabs) {
+      let el = tabs.nextElementSibling;
+      while (el) { el.classList.add("is-swapping"); el = el.nextElementSibling; }
     }
   }
 
@@ -11561,7 +11641,7 @@
       };
       addSuministroBtn.addEventListener("click", () => {
         suministroRowCount++;
-        const defaultDate = mainFechaInput ? mainFechaInput.value : "2026-11-30";
+        const defaultDate = mainFechaInput ? mainFechaInput.value : getDefaultFechaSolicitada();
         const holder = document.createElement("div");
         holder.innerHTML = renderCreateSuministroRowHTML(suministroRowCount, activeRole === "admin", defaultDate, true);
         const item = holder.firstElementChild;
@@ -11594,7 +11674,7 @@
         const dest = (form.get("destinatarioFinal") || "").trim();
         const totals = readCreateExpTotals();
         const fechaObj = totals.last; // fecha objetivo del expediente = última entrega
-        const presupuesto = totals.budget ? formatEuro(totals.budget) : "En licitación";
+        const presupuesto = totals.budget ? formatEuro(totals.budget) : "En cotización";
 
         // Recopilar lotes de suministros (cada uno con sus adjuntos)
         const items = document.querySelectorAll("#suministrosContainer .suministro-item");
