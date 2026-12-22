@@ -10649,3 +10649,45 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
   .page-backdrop svg *, .is-bumped, .procurement-modal-backdrop, .procurement-modal, .suministro-item, .is-doc-filled { animation: none !important; }
   .admin-toast, .admin-primary-button, .admin-primary-button svg, .dossier-sum-card { transition: none !important; }
 }
+
+/* ============================================================
+   v84 · Crear estudio: detalle, valores nuevos, lotes plegables y varias notas
+   ============================================================ */
+.create-exp-card-head > #toggleLotesBtn { flex: none; margin-left: auto; }
+.create-exp-grid-3.is-even { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.create-exp-field { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.create-exp-field .create-exp-select, .create-exp-grid-3.is-even .create-exp-input, .create-exp-grid-3.is-even .create-exp-select { width: 100%; min-width: 0; box-sizing: border-box; }
+.create-exp-select:disabled { opacity: 0.6; cursor: not-allowed; }
+.create-especial-hint, .create-nuevo small { font-size: 0.72rem; color: var(--entity-muted); }
+.create-nuevo { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; }
+.create-nuevo small { grid-column: 1 / -1; }
+#toggleLotesBtn[hidden], .create-nuevo[hidden], .suministro-item-body[hidden] { display: none !important; }
+.suministro-item-body { display: flex; flex-direction: column; gap: 14px; }
+.suministro-item.is-collapsed { padding-block: 10px; }
+.suministro-item-top { gap: 8px; }
+.suministro-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--entity-text); font: inherit; text-align: left; cursor: pointer; }
+.suministro-toggle:focus-visible { outline: 2px solid var(--entity-accent); outline-offset: 2px; }
+.suministro-toggle > svg { flex: none; color: var(--entity-muted); transition: transform 0.18s ease; }
+.suministro-toggle:hover > svg { color: var(--entity-accent); }
+.is-collapsed .suministro-toggle > svg { transform: rotate(-90deg); }
+.suministro-toggle .suministro-item-title { flex: none; }
+.suministro-item-resumen { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.78rem; color: var(--entity-muted); }
+.suministro-item-top .suministro-remove-btn { flex: none; }
+.create-exp-textarea.is-short { min-height: 62px; }
+.create-notas-list { display: grid; gap: 8px; }
+.create-notas-list:empty { display: none; }
+.create-nota { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--entity-line); border-radius: 8px; background: var(--entity-panel-2); }
+.create-nota p { margin: 0; font-size: 0.82rem; line-height: 1.45; color: var(--entity-text); white-space: pre-line; overflow-wrap: anywhere; }
+.create-nota-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.create-nota-foot .create-exp-visibility { margin: 0 auto 0 0; }
+.create-nota-save { justify-self: start; }
+.dossier-exp-notes p { overflow-wrap: anywhere; }
+@media (max-width: 768px) {
+  .create-exp-grid-3.is-even { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .suministro-toggle { flex-wrap: wrap; row-gap: 2px; }
+  .suministro-item-resumen { flex-basis: 100%; white-space: normal; }
+  .suministro-item-top .suministro-remove-btn span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .suministro-toggle > svg { transition: none; } }

@@ -864,15 +864,16 @@
   };
 
   const PRODUCTO_TIPOS = ["Traviesas", "Placas", "Tirafondos", "Clips", "Balasto", "Otros"];
+  // «detalles»: tercer nivel (traviesas › madera › roble). Son ejemplos hasta tener los listados de Flor
   const DEFAULT_CATALOGO_PRODUCTOS = [
-    { id: "PRD-01", tipo: "Traviesas", subtipo: "Hormigón", norma: "EN 13230", activo: true },
-    { id: "PRD-02", tipo: "Traviesas", subtipo: "Madera", norma: "UNE-EN 13145", activo: true },
+    { id: "PRD-01", tipo: "Traviesas", subtipo: "Hormigón", detalles: ["Monobloque", "Bibloque"], norma: "EN 13230", activo: true },
+    { id: "PRD-02", tipo: "Traviesas", subtipo: "Madera", detalles: ["Roble", "Caoba"], norma: "UNE-EN 13145", activo: true },
     { id: "PRD-03", tipo: "Placas", subtipo: "", norma: "EN 13481-2", activo: true },
     { id: "PRD-04", tipo: "Tirafondos", subtipo: "", norma: "EN 13481", activo: true },
     { id: "PRD-05", tipo: "Clips", subtipo: "", norma: "EN 13481", activo: true },
     { id: "PRD-06", tipo: "Balasto", subtipo: "", norma: "UNE-EN 13450", activo: true },
     { id: "PRD-07", tipo: "Otros", subtipo: "", norma: "", activo: true }
-  ].map(p => ({ ...p, nombre: p.subtipo ? `${p.tipo} · ${p.subtipo}` : p.tipo, etiqueta: p.tipo }));
+  ].map(p => ({ ...p, nombre: p.subtipo ? `${p.tipo} · ${p.subtipo}` : p.tipo, etiqueta: p.tipo, detalles: p.detalles || [] }));
 
   const DEFAULT_CATALOGO_CONFORMIDADES = [
     { id: "CNF-01", nombre: "ISO 9001", tipo: "Sistema de gestión", emisor: "ENAC / AENOR", ambito: "Gestión de la calidad", activo: true },
@@ -912,6 +913,13 @@
     conformidades: loadCatalog("conformidades", DEFAULT_CATALOGO_CONFORMIDADES)
   };
 
+  // Catálogos guardados antes de existir «Detalle»: se completan con los valores por defecto
+  CATALOGOS.productos.forEach(p => {
+    if (Array.isArray(p.detalles)) return;
+    const def = DEFAULT_CATALOGO_PRODUCTOS.find(d => d.tipo === p.tipo && d.subtipo === (p.subtipo || ""));
+    p.detalles = def ? [...def.detalles] : [];
+  });
+
   function saveCatalog(kind) {
     try {
       localStorage.setItem(CATALOG_STORAGE_KEYS[kind], JSON.stringify(CATALOGOS[kind]));
@@ -923,21 +931,79 @@
 
   const escHTML = str => String(str ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 
-  // Opciones del selector "Tipo de Suministro" del constructor de expedientes
-  // Subgrupo del suministro (vídeo de Flor): subtipos del catálogo de Productos para el tipo elegido
+  /* ---------- Tipo › subtipo › detalle del suministro (formularios de creación) ---------- */
+  const OPT_NUEVO = "__nuevo";
+  const SUBTIPO_ESPECIAL = "Especial";
+  const sameText = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+  const prodTipo = p => p.tipo || p.etiqueta || p.nombre;
+  const prodSubtipo = p => { const x = (p.subtipo || "").trim(); return x === "-" ? "" : x; };
+  const uniqueTexts = list => list.filter((x, i) => x && list.findIndex(y => sameText(x, y)) === i);
+  const productoLabel = ({ tipo, subtipo, detalle }) => [tipo, subtipo, detalle].filter(Boolean).join(" › ");
+
+  // Valores nuevos que escribe el cliente: valen para su solicitud y entran en el catálogo cuando SOFEIN la valida
+  let createNuevos = [];
+  const getProductosForm = () => [...getActiveProductos(), ...createNuevos];
+  const getSubtipos = tipo => uniqueTexts(getProductosForm().filter(p => sameText(prodTipo(p), tipo)).map(prodSubtipo)).filter(x => !sameText(x, SUBTIPO_ESPECIAL));
+  const getDetalles = (tipo, subtipo) => uniqueTexts(getProductosForm()
+    .filter(p => sameText(prodTipo(p), tipo) && sameText(prodSubtipo(p), subtipo))
+    .flatMap(p => p.detalles || []));
+
+  const optionHTML = (value, label = value) => `<option value="${escHTML(value)}">${escHTML(label)}</option>`;
+  // «Otros» está siempre en el tipo; «Especial» y «Nuevo», siempre en el subtipo
+  function renderProductoOptions() {
+    const tipos = uniqueTexts(getActiveProductos().map(prodTipo)).filter(t => !sameText(t, "Otros"));
+    return [...tipos, "Otros"].map(t => optionHTML(t)).join("");
+  }
   function renderSubtipoOptions(tipo) {
-    const subs = [...new Set(getActiveProductos()
-      .filter(p => (p.tipo || p.etiqueta || p.nombre) === tipo)
-      .map(p => (p.subtipo || "").trim())
-      .filter(x => x && x !== "-"))];
-    if (!subs.length) return `<option value="">Sin subtipos en el catálogo</option>`;
-    return `<option value="">Elige el subtipo…</option>` + subs.map(x => `<option value="${escHTML(x)}">${escHTML(x)}</option>`).join("");
+    const subs = getSubtipos(tipo);
+    return optionHTML("", subs.length ? "Elige el subtipo…" : "Sin subtipo") + [...subs, SUBTIPO_ESPECIAL].map(x => optionHTML(x)).join("") + optionHTML(OPT_NUEVO, "+ Nuevo subtipo…");
+  }
+  function renderDetalleOptions(tipo, subtipo) {
+    if (!subtipo && getSubtipos(tipo).length) return optionHTML("", "Elige antes el subtipo");
+    const dets = getDetalles(tipo, subtipo);
+    return optionHTML("", dets.length ? "Elige el detalle…" : "Sin detalle") + dets.map(x => optionHTML(x)).join("") + optionHTML(OPT_NUEVO, "+ Nuevo detalle…");
   }
 
-  function renderProductoOptions() {
-    const tipos = [...new Set(getActiveProductos().map(p => p.tipo || p.etiqueta || p.nombre))];
-    if (!tipos.length) return `<option value="Otros">Otros</option>`;
-    return tipos.map(t => `<option value="${escHTML(t)}">${escHTML(t)}</option>`).join("");
+  // Alta de un subtipo o detalle desde un formulario: reutiliza la fila del catálogo si ya existe
+  function addProductoToCatalog(tipo, subtipo = "", detalle = "") {
+    const list = CATALOGOS.productos;
+    let item = list.find(p => sameText(prodTipo(p), tipo) && sameText(prodSubtipo(p), subtipo));
+    if (!item) {
+      item = { id: nextCatalogId("productos"), tipo, subtipo, detalles: [], norma: "", activo: true, nombre: subtipo ? `${tipo} · ${subtipo}` : tipo, etiqueta: tipo };
+      const last = list.map(prodTipo).lastIndexOf(tipo);
+      list.splice(last < 0 ? list.length : last + 1, 0, item);
+    }
+    item.activo = true;
+    if (detalle && !(item.detalles || []).some(d => sameText(d, detalle))) item.detalles = [...(item.detalles || []), detalle];
+    saveCatalog("productos");
+  }
+
+  // Unidad habitual de cada tipo: da nombre al campo de cantidad y completa los números sin unidad
+  function getUnidadInfo(tipo = "") {
+    if (/balasto|carril/i.test(tipo)) return { label: "Toneladas", unidad: "toneladas", ejemplo: "2.500 toneladas" };
+    if (sameText(tipo, "Otros")) return { label: "Cantidad y unidad", unidad: "unidades", ejemplo: "120 unidades, 30 m³…" };
+    return { label: "Unidades", unidad: "unidades", ejemplo: "14.500 unidades" };
+  }
+  // «14.500» → «14.500 unidades» (o toneladas); si ya lleva unidad, se respeta
+  function cantidadTexto(cantidad, tipo) {
+    const txt = String(cantidad || "").trim();
+    if (!/^\d[\d.,\s]*$/.test(txt)) return txt;
+    return `${/^\d+(,\d{1,3})?$/.test(txt) ? fmtNumEs(Number(txt.replace(",", ".")), 0, 3) : txt} ${getUnidadInfo(tipo).unidad}`;
+  }
+  // Primer número del texto, en formato español: «2.500,5 m3» → 2500.5
+  function parseCantidad(cantidad) {
+    const m = String(cantidad || "").match(/\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?/);
+    if (!m) return 0;
+    const esMiles = /^\d{1,3}(\.\d{3})+/.test(m[0]);
+    return Number((esMiles ? m[0].replace(/\./g, "") : m[0]).replace(",", ".")) || 0;
+  }
+
+  // Notas del estudio o expediente: varias, cada una con quién la ve
+  const getExpNotas = (exp, role = "admin") => (Array.isArray(exp.notas) ? exp.notas : [])
+    .filter(n => role === "admin" || n.visibleTo.includes(role));
+  function notaVisibilityText(visibleTo) {
+    const otros = visibleTo.filter(r => r !== "admin");
+    return otros.length ? ["SOFEIN", ...otros].join(", ") : "solo SOFEIN (interna)";
   }
 
   /* ---------- Avisos Categorizados (Apuntes 06 — Inbox Central) ---------- */
@@ -2541,7 +2607,7 @@
         <div class="acta-head">
           <div>
             <span class="reg-section-label">${icon("file", 13)} Acta de recepción · ${escHTML(a.codigo)}</span>
-            <p>Emitida por SOFEIN el ${escHTML(a.fecha)} · ${escHTML(sum.id)} ${escHTML(sum.tipo)} · ${escHTML(a.unidades)} uds${a.fechaEntrega ? ` · entregado ${escHTML(a.fechaEntrega)}` : ""}</p>
+            <p>Emitida por SOFEIN el ${escHTML(a.fecha)} · ${escHTML(sum.id)} ${escHTML(sum.tipo)} · ${escHTML(cantidadTexto(a.unidades, sum.tipo))}${a.fechaEntrega ? ` · entregado ${escHTML(a.fechaEntrega)}` : ""}</p>
           </div>
           ${a.estado === "validada"
             ? `<span class="entity-status complete"><i></i>Validada por el cliente${a.validadaFecha ? ` · ${escHTML(a.validadaFecha)}` : ""}</span>`
@@ -2754,7 +2820,8 @@
     const cardSuministros = exp._pageSums || getExpSuministrosForRole(exp, role);
     const presupuestoVal = role === "proveedor"
       ? formatSuministrosBudgetSum(cardSuministros.map(s => (s.costeProveedor ? { presupuesto: s.costeProveedor } : s)), exp.presupuestoTotal)
-      : exp.presupuestoTotal;
+      // Creado desde un estudio: no hay presupuesto previo, vale la suma de lo adjudicado
+      : parseBudgetNumber(exp.presupuestoTotal) ? exp.presupuestoTotal : formatSuministrosBudgetSum(cardSuministros, exp.presupuestoTotal);
     const budgetNum = parseBudgetNumber(presupuestoVal);
     const budgetRange = budgetNum < 200000 ? "low" : budgetNum <= 500000 ? "mid" : "high";
 
@@ -2879,10 +2946,10 @@
             <span class="exp-v2-label">Destino</span>
             <strong class="exp-v2-val" title="${exp.destinatarioFinal}">${exp.destinatarioFinal}</strong>
           </div>` : ""}
-          <div class="exp-v2-data-row">
+          ${page === "expediente" ? `<div class="exp-v2-data-row">
             <span class="exp-v2-label">Presupuesto est.</span>
             <strong class="exp-v2-val">${v.presupuesto}</strong>
-          </div>
+          </div>` : ""}
           <div class="exp-v2-data-row is-delivery">
             <span class="exp-v2-label">Próxima entrega ${renderEntregasInfo(exp)}</span>
             <div class="exp-v2-delivery-wrap">
@@ -2927,14 +2994,14 @@
     const q = expSearchQuery.trim().toLowerCase();
     const matchesSearchAndSelects = ({ exp, meta }) => {
       if (q) {
-        const haystack = `${exp.id} ${meta.tituloGenerico} ${exp.producto} ${exp.cliente} ${exp.destinatarioFinal} ${meta.presupuesto} ${meta.shortPhase} ${meta.proximaEntregaFecha}`.toLowerCase();
+        const haystack = `${exp.id} ${meta.tituloGenerico} ${exp.producto} ${exp.cliente} ${exp.destinatarioFinal} ${isStudyPage ? "" : meta.presupuesto} ${meta.shortPhase} ${meta.proximaEntregaFecha}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       if (expCardFilters.fase !== "all" && String(exp.faseActual) !== expCardFilters.fase) return false;
       if (expCardFilters.cliente !== "all" && exp.cliente !== expCardFilters.cliente) return false;
       if (expCardFilters.destino !== "all" && exp.destinatarioFinal !== expCardFilters.destino) return false;
       if (expCardFilters.entrega !== "all" && meta.proximaEntregaTone !== expCardFilters.entrega) return false;
-      if (expCardFilters.presupuesto !== "all" && meta.budgetRange !== expCardFilters.presupuesto) return false;
+      if (!isStudyPage && expCardFilters.presupuesto !== "all" && meta.budgetRange !== expCardFilters.presupuesto) return false;
       return true;
     };
 
@@ -3053,12 +3120,12 @@
           </select>
           ` : ""}
 
-          <select class="exp-filter-select ${expCardFilters.presupuesto !== "all" ? "is-filtered" : ""}" data-exp-card-filter="presupuesto" aria-label="Presupuesto estimado">
+          ${!isStudyPage ? `<select class="exp-filter-select ${expCardFilters.presupuesto !== "all" ? "is-filtered" : ""}" data-exp-card-filter="presupuesto" aria-label="Presupuesto estimado">
             <option value="all" ${expCardFilters.presupuesto === "all" ? "selected" : ""}>Presupuesto</option>
             <option value="low" ${expCardFilters.presupuesto === "low" ? "selected" : ""}>&lt; 200.000 €</option>
             <option value="mid" ${expCardFilters.presupuesto === "mid" ? "selected" : ""}>200.000 € - 500.000 €</option>
             <option value="high" ${expCardFilters.presupuesto === "high" ? "selected" : ""}>&gt; 500.000 €</option>
-          </select>
+          </select>` : ""}
 
           <select class="exp-filter-select ${expCardFilters.entrega !== "all" ? "is-filtered" : ""}" data-exp-card-filter="entrega" aria-label="Próxima entrega">
             <option value="all" ${expCardFilters.entrega === "all" ? "selected" : ""}>Próxima entrega</option>
@@ -3291,7 +3358,7 @@
               <span>Descripción ${renderVisibilityHint("SOFEIN")}</span>
               <textarea class="create-exp-input" name="descripcion" rows="5" required placeholder="Describe la mejora que propones y por qué te ayudaría" style="height:auto;padding:10px 12px;resize:vertical"></textarea>
             </label>
-            ${renderCreateAttachHTML("sugerencia", false, 5)}
+            ${renderCreateAttachHTML("sugerencia", false)}
             <fieldset class="sug-sender">
               <legend>Enviar como</legend>
               <label><input type="radio" name="envio" value="perfil" checked /> ${escHTML(player.entity)} <small>(mi perfil)</small></label>
@@ -3429,7 +3496,6 @@
       saveSugerencias();
       form.reset();
       form.querySelectorAll(".create-attach-row").forEach(r => r.remove());
-      form.querySelectorAll(".create-attach").forEach(updateCreateAttachAddState);
       openSugerenciaSentModal();
     });
 
@@ -3756,17 +3822,13 @@
   /* ============================================================
      CONSTRUCTOR DE EXPEDIENTES (PANTALLA 1 - APUNTES 05 Y 06)
      ============================================================ */
-  // Bloque de adjuntos del constructor (máx. 3): cada adjunto lleva su nombre y, si crea SOFEIN, quién lo ve
-  const CREATE_ATTACH_MAX = 3;
-
-  const getAttachMax = box => Number(box.dataset.attachMax) || Infinity;
-
-  function renderCreateAttachHTML(scope, isRoleAdmin, max = CREATE_ATTACH_MAX) {
+  // Bloque de adjuntos del constructor: cada adjunto lleva su nombre y, si crea SOFEIN, quién lo ve
+  function renderCreateAttachHTML(scope, isRoleAdmin) {
     const title = scope === "general" ? "Adjuntos adicionales" : (scope === "registro" || scope === "sugerencia" || scope === "anotacion") ? "Adjuntos" : "Adjuntos del suministro";
     return `
-      <div class="create-attach" data-attach-scope="${scope}" data-attach-vis="${isRoleAdmin ? "1" : "0"}" data-attach-max="${Number.isFinite(max) ? max : 0}">
+      <div class="create-attach" data-attach-scope="${scope}" data-attach-vis="${isRoleAdmin ? "1" : "0"}">
         <div class="create-attach-head">
-          <span class="create-attach-title">${title}${Number.isFinite(max) ? ` <em>(máx. ${max})</em>` : ""}</span>
+          <span class="create-attach-title">${title}</span>
           <input type="file" class="create-attach-input" style="display:none" accept=".pdf,.dwg,.xlsx,.docx,.jpg,.png" multiple />
           <button type="button" class="slot-upload-btn create-attach-add">${icon("upload", 13)} Añadir adjunto</button>
         </div>
@@ -3779,16 +3841,10 @@
   // Archivo real de cada fila de adjunto (no cabe en el DOM)
   const stagedAttachFiles = new WeakMap();
 
-  function updateCreateAttachAddState(box) {
-    const count = box.querySelectorAll(".create-attach-row").length;
-    const addBtn = box.querySelector(".create-attach-add");
-    if (addBtn) addBtn.style.display = count >= getAttachMax(box) ? "none" : "";
-  }
-
   // file: File nuevo, o un adjunto ya guardado { name, file, fileUrl, visibleTo } al editar
   function addCreateAttachRow(box, file, existing = null) {
     const list = box.querySelector(".create-attach-list");
-    if (!list || list.children.length >= getAttachMax(box)) return false;
+    if (!list) return false;
     const withVis = box.dataset.attachVis === "1";
     const uid = `att${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const fileName = existing ? existing.file : file.name;
@@ -3809,12 +3865,8 @@
       <button type="button" class="suministro-remove-btn create-attach-remove" title="Quitar adjunto">${icon("x", 12)}</button>
     `;
     stagedAttachFiles.set(row, { file: existing ? null : file, fileName, fileUrl: existing ? existing.fileUrl || null : null });
-    row.querySelector(".create-attach-remove").addEventListener("click", () => {
-      row.remove();
-      updateCreateAttachAddState(box);
-    });
+    row.querySelector(".create-attach-remove").addEventListener("click", () => row.remove());
     list.appendChild(row);
-    updateCreateAttachAddState(box);
     return true;
   }
 
@@ -3825,10 +3877,7 @@
       const input = box.querySelector(".create-attach-input");
       box.querySelector(".create-attach-add")?.addEventListener("click", () => input?.click());
       input?.addEventListener("change", e => {
-        const files = Array.from(e.target.files || []);
-        let skipped = 0;
-        files.forEach(f => { if (!addCreateAttachRow(box, f)) skipped++; });
-        if (skipped) showToast(`Máximo ${getAttachMax(box)} adjuntos: se han descartado ${skipped}.`);
+        Array.from(e.target.files || []).forEach(f => addCreateAttachRow(box, f));
         input.value = "";
       });
     });
@@ -3859,36 +3908,63 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
+  // Campo «+ Nuevo…» que aparece bajo el desplegable de subtipo o de detalle
+  function renderNuevoValorHTML(kind, label) {
+    return `
+      <div class="create-nuevo" data-nuevo="${kind}" hidden>
+        <input class="create-exp-input" maxlength="60" placeholder="${label}" aria-label="${label}" disabled required />
+        <button type="button" class="admin-primary-button" data-nuevo-add>Añadir</button>
+        <button type="button" class="suministro-remove-btn" data-nuevo-cancel aria-label="Cancelar">${icon("x", 12)}</button>
+        <small>${activeRole === "admin" ? "Se guarda en el catálogo de Productos." : "SOFEIN lo añadirá al catálogo al validar tu solicitud."}</small>
+      </div>`;
+  }
+
   function renderCreateSuministroRowHTML(idx, isRoleAdmin, defaultDate, removable) {
     const directo = createDirectMode && isRoleAdmin;
+    const tipo = uniqueTexts(getActiveProductos().map(prodTipo)).find(t => !sameText(t, "Otros")) || "Otros";
+    const unidad = getUnidadInfo(tipo);
     return `
       <div class="suministro-item" data-suministro-index="${idx}">
         <div class="suministro-item-top">
-          <span class="suministro-item-title">${icon("route", 14)} Lote de Suministro <span class="suministro-item-num">${idx}</span></span>
-          ${removable ? `<button type="button" class="suministro-remove-btn" data-remove-suministro>${icon("x", 12)} Eliminar lote</button>` : ""}
+          <button type="button" class="suministro-toggle" data-toggle-lote aria-expanded="true" aria-controls="loteBody${idx}" title="Contraer o expandir el lote">
+            ${icon("chevronDown", 15)}
+            <span class="suministro-item-title">Lote de Suministro <span class="suministro-item-num">${idx}</span></span>
+            <span class="suministro-item-resumen"></span>
+          </button>
+          ${removable ? `<button type="button" class="suministro-remove-btn" data-remove-suministro>${icon("x", 12)} <span>Eliminar lote</span></button>` : ""}
         </div>
-        <div class="create-exp-grid-3" style="margin-bottom:10px">
+        <div class="suministro-item-body" id="loteBody${idx}">
+        <div class="create-exp-grid-3 is-even">
           <label class="create-exp-label">
             Tipo de suministro (grupo)
             <select name="suministro_material_${idx}" class="create-exp-select" required data-sum-tipo>
               ${renderProductoOptions()}
             </select>
           </label>
-          <label class="create-exp-label">
-            Subtipo (subgrupo)
-            <select name="suministro_subtipo_${idx}" class="create-exp-select" data-sum-subtipo>
-              ${renderSubtipoOptions((getActiveProductos()[0] || {}).tipo || "")}
-            </select>
-          </label>
-          <label class="create-exp-label">
-            Volumen / Unidades
-            <input name="suministro_unidades_${idx}" class="create-exp-input" required placeholder="Ej: 14.500 unidades" />
-          </label>
+          <div class="create-exp-field">
+            <label class="create-exp-label">
+              Subtipo (subgrupo)
+              <select name="suministro_subtipo_${idx}" class="create-exp-select" data-sum-subtipo>
+                ${renderSubtipoOptions(tipo)}
+              </select>
+            </label>
+            <small class="create-especial-hint" hidden>Descríbelo en las especificaciones.</small>
+            ${renderNuevoValorHTML("subtipo", "Nombre del nuevo subtipo")}
+          </div>
+          <div class="create-exp-field">
+            <label class="create-exp-label">
+              Detalle
+              <select name="suministro_detalle_${idx}" class="create-exp-select" data-sum-detalle disabled>
+                ${renderDetalleOptions(tipo, "")}
+              </select>
+            </label>
+            ${renderNuevoValorHTML("detalle", "Nombre del nuevo detalle")}
+          </div>
         </div>
-        <div class="create-exp-grid-3" style="margin-bottom:10px">
+        <div class="create-exp-grid-3 is-even">
           <label class="create-exp-label">
-            ${directo ? "Precio del pedido" : "Presupuesto estimado"}
-            <input name="suministro_presupuesto_${idx}" class="create-exp-input" ${directo ? "required" : ""} placeholder="Ej: 120.000 €" />
+            <span data-unidad-label>${unidad.label}</span>
+            <input name="suministro_unidades_${idx}" class="create-exp-input" required placeholder="Ej: ${unidad.ejemplo}" data-unidad-tipo="${escHTML(tipo)}" />
           </label>
           <label class="create-exp-label">
             ${directo ? "Fecha de entrega acordada" : `<span class="create-exp-label-row">Fecha solicitada por el cliente <button type="button" class="create-exp-hint" data-tip="Es la fecha en la que el cliente pide la mercancía en destino. La fecha real de entrega se acuerda después con el proveedor." aria-label="Qué es la fecha solicitada">ⓘ</button></span>`}
@@ -3896,25 +3972,206 @@
           </label>
           ${directo ? `
           <label class="create-exp-label">
+            Precio del pedido
+            <input name="suministro_presupuesto_${idx}" class="create-exp-input" required placeholder="Ej: 120.000 €" />
+          </label>
+          <label class="create-exp-label">
             Proveedor adjudicado
             <select name="suministro_proveedor_${idx}" class="create-exp-select" required data-sum-proveedor>
               <option value="">Elige el proveedor…</option>
               ${DIRECTORIO_PROVEEDORES.map(pv => `<option value="${escHTML(pv.nombre)}">${escHTML(pv.nombre)}</option>`).join("")}
             </select>
-          </label>` : ""}
-          ${directo ? `
+          </label>
           <label class="create-exp-label">
             <span>Coste del proveedor <small class="create-exp-visibility">${icon("lock", 11)} Solo convencional · lo ve SOFEIN y el proveedor</small></span>
             <input name="suministro_coste_${idx}" class="create-exp-input" placeholder="Ej: 38.000 €" />
           </label>` : ""}
         </div>
-        <label class="create-exp-label" style="margin-bottom:10px">
+        <label class="create-exp-label">
           <span>Especificaciones ${renderVisibilityHint("SOFEIN, el cliente y los proveedores a los que se pida oferta")}</span>
           <textarea name="suministro_especificaciones_${idx}" class="create-exp-input create-exp-textarea" rows="4" placeholder="Describe el suministro con el detalle necesario: material, dimensiones, normativa, tolerancias, condiciones de entrega…"></textarea>
         </label>
+        ${isRoleAdmin ? `
+        <label class="create-exp-label">
+          <span>Notas internas ${SOLO_SOFEIN_TAG}</span>
+          <textarea name="suministro_notas_${idx}" class="create-exp-input create-exp-textarea is-short" rows="2" placeholder="Anotaciones de SOFEIN sobre este suministro. No las ven ni el cliente ni los proveedores."></textarea>
+        </label>` : ""}
         ${renderCreateAttachHTML("suministro", isRoleAdmin)}
+        </div>
       </div>
     `;
+  }
+
+  // Tipo, subtipo y detalle de un lote; un valor nuevo sin confirmar cuenta con lo que se haya escrito
+  function readRowProducto(row) {
+    const read = kind => {
+      const sel = row.querySelector(`[data-sum-${kind}]`);
+      return sel.value === OPT_NUEVO ? row.querySelector(`[data-nuevo="${kind}"] input`).value.trim() : sel.value;
+    };
+    return { tipo: row.querySelector("[data-sum-tipo]").value, subtipo: read("subtipo"), detalle: read("detalle") };
+  }
+
+  // Rehace los desplegables de un lote conservando lo elegido si sigue existiendo
+  function refreshRowProducto(row, { subtipo, detalle } = {}) {
+    const tipo = row.querySelector("[data-sum-tipo]").value;
+    const fill = (kind, html, value) => {
+      const sel = row.querySelector(`[data-sum-${kind}]`);
+      sel.innerHTML = html;
+      const opt = Array.from(sel.options).find(o => sameText(o.value, value));
+      sel.value = opt ? opt.value : "";
+      const box = row.querySelector(`[data-nuevo="${kind}"]`);
+      box.hidden = sel.value !== OPT_NUEVO;
+      const input = box.querySelector("input");
+      input.disabled = box.hidden; // oculto no debe frenar el envío por ser obligatorio
+      if (box.hidden) input.value = "";
+      return sel;
+    };
+    const subSel = fill("subtipo", renderSubtipoOptions(tipo), subtipo);
+    const sub = subSel.value === OPT_NUEVO ? "" : subSel.value;
+    const detSel = fill("detalle", subSel.value === OPT_NUEVO ? optionHTML("", "Añade antes el subtipo") : renderDetalleOptions(tipo, sub), detalle);
+    detSel.disabled = detSel.options.length === 1;
+    row.querySelector(".create-especial-hint").hidden = !sameText(sub, SUBTIPO_ESPECIAL);
+
+    const info = getUnidadInfo(tipo);
+    const qty = row.querySelector('[name^="suministro_unidades"]');
+    const antes = getUnidadInfo(qty.dataset.unidadTipo).unidad;
+    row.querySelector("[data-unidad-label]").textContent = info.label;
+    qty.placeholder = `Ej: ${info.ejemplo}`;
+    // Solo se cambia la unidad que puso el formulario, no una escrita a mano
+    if (qty.dataset.autoUnidad === "1") qty.value = qty.value.replace(new RegExp(` ${antes}$`), ` ${info.unidad}`);
+    qty.dataset.unidadTipo = tipo;
+  }
+
+  // Confirma el subtipo o detalle escrito en «+ Nuevo…»
+  function commitNuevoValor(row, kind) {
+    const input = row.querySelector(`[data-nuevo="${kind}"] input`);
+    const valor = input.value.replace(/\s+/g, " ").trim();
+    if (!valor) { input.focus(); return; }
+    const { tipo, subtipo } = readRowProducto(row);
+    const existentes = kind === "subtipo" ? [...getSubtipos(tipo), SUBTIPO_ESPECIAL] : getDetalles(tipo, subtipo);
+    const yaEsta = existentes.find(x => sameText(x, valor));
+    const elegido = yaEsta || valor;
+    if (!yaEsta) {
+      const args = kind === "subtipo" ? [tipo, valor] : [tipo, subtipo, valor];
+      if (activeRole === "admin") {
+        addProductoToCatalog(...args);
+        showToast(`✓ «${args.filter(Boolean).join(" › ")}» añadido al catálogo de Productos`);
+      } else {
+        createNuevos.push({ tipo, subtipo: args[1] || "", detalles: args[2] ? [args[2]] : [] });
+      }
+    }
+    // Los demás lotes también lo ofrecen ya
+    document.querySelectorAll("#suministrosContainer .suministro-item").forEach(r => {
+      if (r === row) refreshRowProducto(r, kind === "subtipo" ? { subtipo: elegido } : { subtipo, detalle: elegido });
+      else if (!r.querySelector(".create-nuevo:not([hidden])")) refreshRowProducto(r, readRowProducto(r));
+    });
+    syncCreateExpSummary();
+  }
+
+  function setLoteOpen(row, open) {
+    row.classList.toggle("is-collapsed", !open);
+    row.querySelector(".suministro-item-body").hidden = !open;
+    row.querySelector("[data-toggle-lote]").setAttribute("aria-expanded", String(open));
+  }
+
+  function bindCreateSuministros(wrap) {
+    const rows = () => Array.from(wrap.querySelectorAll(".suministro-item"));
+    const rowOf = el => el.closest(".suministro-item");
+    wrap.addEventListener("change", e => {
+      const row = rowOf(e.target);
+      if (!row) return;
+      if (e.target.matches("[data-sum-tipo]")) refreshRowProducto(row);
+      else if (e.target.matches("[data-sum-subtipo]")) refreshRowProducto(row, { subtipo: e.target.value });
+      else if (e.target.matches("[data-sum-detalle]")) refreshRowProducto(row, { subtipo: row.querySelector("[data-sum-subtipo]").value, detalle: e.target.value });
+      else if (e.target.matches('[name^="suministro_unidades"]')) {
+        const completa = cantidadTexto(e.target.value, row.querySelector("[data-sum-tipo]").value);
+        e.target.dataset.autoUnidad = completa !== e.target.value.trim() ? "1" : "";
+        e.target.value = completa;
+      }
+      if (e.target.value === OPT_NUEVO) rowOf(e.target).querySelector(".create-nuevo:not([hidden]) input").focus();
+      syncCreateExpSummary();
+    });
+    wrap.addEventListener("input", syncCreateExpSummary);
+    wrap.addEventListener("click", e => {
+      const row = rowOf(e.target);
+      const nuevo = e.target.closest(".create-nuevo");
+      if (e.target.closest("[data-toggle-lote]")) setLoteOpen(row, row.classList.contains("is-collapsed"));
+      else if (e.target.closest("[data-nuevo-add]")) commitNuevoValor(row, nuevo.dataset.nuevo);
+      else if (e.target.closest("[data-nuevo-cancel]")) refreshRowProducto(row, nuevo.dataset.nuevo === "detalle" ? { subtipo: readRowProducto(row).subtipo } : {});
+      else return;
+      syncCreateExpSummary();
+    });
+    wrap.addEventListener("keydown", e => {
+      const nuevo = e.target.closest(".create-nuevo");
+      if (e.key !== "Enter" || !nuevo || e.target.tagName !== "INPUT") return;
+      e.preventDefault(); // Enter añade el valor, no envía el formulario
+      commitNuevoValor(rowOf(e.target), nuevo.dataset.nuevo);
+    });
+    // Un campo obligatorio vacío dentro de un lote contraído: se abre para que el navegador lo señale
+    wrap.addEventListener("invalid", e => setLoteOpen(rowOf(e.target), true), true);
+    document.getElementById("toggleLotesBtn").addEventListener("click", () => {
+      const abrir = rows().every(r => r.classList.contains("is-collapsed"));
+      rows().forEach(r => setLoteOpen(r, abrir));
+      syncCreateExpSummary();
+    });
+  }
+
+  /* ---------- Varias notas al crear: cada una con su visibilidad ---------- */
+  let createNotas = [];
+  // Las guardadas y, si queda texto en el campo, también esa
+  function readCreateNotas(form) {
+    const texto = form.elements.notasExpediente.value.trim();
+    if (!texto) return [...createNotas];
+    const visibleTo = activeRole === "admin"
+      ? ["admin", ...(form.elements.notasVisCliente.checked ? ["cliente"] : []), ...(form.elements.notasVisProveedor.checked ? ["proveedor"] : [])]
+      : ["admin", "cliente"];
+    return [...createNotas, { texto, visibleTo }];
+  }
+
+  function bindCreateNotas(form) {
+    const list = document.getElementById("createNotasList");
+    const saveBtn = document.getElementById("saveNotaBtn");
+    if (!list || !saveBtn) return;
+    const field = form.elements.notasExpediente;
+    const setDraft = (texto, visibleTo) => {
+      field.value = texto;
+      form.elements.notasVisCliente.checked = visibleTo.includes("cliente");
+      form.elements.notasVisProveedor.checked = visibleTo.includes("proveedor");
+      form.querySelector(".create-exp-visibility-picker .doc-vis-warning").hidden = true;
+    };
+    const render = () => {
+      list.innerHTML = createNotas.map((n, i) => `
+        <div class="create-nota">
+          <p>${escHTML(n.texto)}</p>
+          <div class="create-nota-foot">
+            ${renderVisibilityHint(notaVisibilityText(n.visibleTo))}
+            <button type="button" class="suministro-remove-btn" data-nota-edit="${i}">${icon("edit", 12)} Editar</button>
+            <button type="button" class="suministro-remove-btn" data-nota-remove="${i}">${icon("x", 12)} Quitar</button>
+          </div>
+        </div>`).join("");
+    };
+    const guardar = () => {
+      createNotas = readCreateNotas(form);
+      setDraft("", []);
+      field.classList.remove("is-doc-filled");
+    };
+    saveBtn.addEventListener("click", () => {
+      if (!field.value.trim()) showToast("Escribe la nota antes de guardarla.");
+      else { guardar(); render(); }
+      field.focus();
+    });
+    list.addEventListener("click", e => {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const nota = createNotas[Number(btn.dataset.notaEdit ?? btn.dataset.notaRemove)];
+      createNotas = createNotas.filter(n => n !== nota);
+      if (btn.dataset.notaEdit !== undefined) {
+        guardar(); // lo que hubiera a medio escribir no se pierde
+        setDraft(nota.texto, nota.visibleTo);
+        field.focus();
+      }
+      render();
+    });
   }
 
   // Destinatarios conocidos (los de siempre + los ya usados en expedientes) para sugerir sin obligar
@@ -3935,13 +4192,7 @@
     const rows = Array.from(document.querySelectorAll("#suministrosContainer .suministro-item"));
     const budgets = rows.map(r => parseBudgetNumber(r.querySelector('[name^="suministro_presupuesto"]')?.value || "")).filter(n => n > 0);
     const dates = rows.map(r => r.querySelector('[name^="suministro_fecha"]')?.value).filter(Boolean).sort();
-    const items = rows.map(r => {
-      const tipo = r.querySelector("[data-sum-tipo]")?.value || "";
-      const sub = r.querySelector("[data-sum-subtipo]")?.value || "";
-      return sub ? `${tipo} › ${sub}` : tipo;
-    }).filter(Boolean);
     return {
-      items,
       count: rows.length,
       budget: budgets.length ? budgets.reduce((a, b) => a + b, 0) : 0,
       first: dates[0] || "",
@@ -3949,12 +4200,11 @@
     };
   }
 
-  // Resumen de creación (punto 13): una línea por suministro (tipo, subtipo, cantidad y fecha)
+  // Resumen de creación (punto 13): una línea por suministro (tipo, subtipo, detalle, cantidad y fecha)
   function readCreateSumLines() {
     return Array.from(document.querySelectorAll("#suministrosContainer .suministro-item")).map((r, i) => ({
       n: i + 1,
-      tipo: r.querySelector("[data-sum-tipo]")?.value || "",
-      sub: r.querySelector("[data-sum-subtipo]")?.value || "",
+      producto: productoLabel(readRowProducto(r)),
       unidades: (r.querySelector('[name^="suministro_unidades"]')?.value || "").trim(),
       fecha: r.querySelector('[name^="suministro_fecha"]')?.value || "",
       proveedor: r.querySelector("[data-sum-proveedor]")?.value || ""
@@ -3964,7 +4214,7 @@
     if (!lines.length) return `<p class="reg-empty">Sin suministros.</p>`;
     return `<ol class="create-sum-lines">${lines.map(l => `
       <li><span class="create-sum-n">${l.n}</span>
-        <strong>${escHTML(l.tipo || "—")}${l.sub ? ` › ${escHTML(l.sub)}` : ""}</strong>
+        <strong>${escHTML(l.producto || "—")}</strong>
         <span>${escHTML(l.unidades || "sin cantidad")}</span>
         <span>${l.fecha ? `${directo ? "entrega" : "solicitada para"} ${formatIsoDateEs(l.fecha)}` : "sin fecha"}</span>
         ${directo ? `<span>${escHTML(l.proveedor || "sin proveedor")}</span>` : ""}
@@ -3973,7 +4223,18 @@
   function syncCreateExpSummary() {
     const box = document.querySelector('#createExpSummary [data-summary="lines"]');
     if (!box) return;
-    box.innerHTML = renderCreateSumLinesHTML(readCreateSumLines(), createDirectMode);
+    const lines = readCreateSumLines();
+    box.innerHTML = renderCreateSumLinesHTML(lines, createDirectMode);
+    // El lote contraído enseña lo esencial en su cabecera
+    const rows = Array.from(document.querySelectorAll("#suministrosContainer .suministro-item"));
+    rows.forEach((r, i) => {
+      const l = lines[i];
+      r.querySelector(".suministro-item-resumen").textContent = r.classList.contains("is-collapsed")
+        ? [l.producto, l.unidades || "sin cantidad", l.fecha ? formatIsoDateEs(l.fecha) : "sin fecha"].join(" · ") : "";
+    });
+    const btn = document.getElementById("toggleLotesBtn");
+    btn.hidden = rows.length < 2;
+    btn.textContent = rows.every(r => r.classList.contains("is-collapsed")) ? "Expandir todos" : "Contraer todos";
   }
 
   // F6 · «Revisar y enviar»: resumen antes de crear o solicitar
@@ -3986,6 +4247,7 @@
     const what = directo ? "expediente" : "estudio";
     const proceso = isAdmin ? (fd.get("proceso") === "convencional" ? "CONVENCIONAL" : "NO CONVENCIONAL") : "";
     const nAdj = form.querySelectorAll(".create-attach-list > *").length;
+    const notas = readCreateNotas(form);
     modalWrap.innerHTML = `
       <div class="procurement-modal-backdrop" id="reviewCreateBackdrop">
         <div class="procurement-modal" style="width:min(640px,100%)">
@@ -4000,6 +4262,7 @@
               ${isAdmin ? `<div><dt>Destino</dt><dd>${escHTML((fd.get("destinatarioFinal") || "").trim() || "—")}</dd></div>
               <div><dt>Proceso</dt><dd>${proceso}</dd></div>` : ""}
               ${nAdj ? `<div><dt>Adjuntos</dt><dd>${nAdj}</dd></div>` : ""}
+              ${isAdmin && notas.length ? `<div><dt>Notas</dt><dd>${notas.map(n => `${escHTML(n.texto.length > 70 ? n.texto.slice(0, 68) + "…" : n.texto)} ${renderVisibilityHint(notaVisibilityText(n.visibleTo))}`).join("<br>")}</dd></div>` : ""}
             </dl>
             <span class="reg-section-label">Suministros</span>
             ${renderCreateSumLinesHTML(readCreateSumLines(), directo)}
@@ -4049,11 +4312,11 @@
 
   function getProductoCatalogMap() {
     const map = {};
+    // { Traviesas: { "": [], Madera: ["Roble", "Caoba"] } }: detalles por subtipo («» = sin subtipo)
     getActiveProductos().forEach(p => {
-      const tipo = p.tipo || p.etiqueta || p.nombre;
-      const sub = (p.subtipo || "").trim();
-      if (!map[tipo]) map[tipo] = [];
-      if (sub && sub !== "-" && !map[tipo].includes(sub)) map[tipo].push(sub);
+      const subs = map[prodTipo(p)] || (map[prodTipo(p)] = {});
+      const sub = prodSubtipo(p);
+      subs[sub] = uniqueTexts([...(subs[sub] || []), ...(p.detalles || [])]);
     });
     return map;
   }
@@ -4092,18 +4355,20 @@
     const wrap = document.getElementById("suministrosContainer");
     const isBlank = row => !row.querySelector('[name^="suministro_unidades"]').value.trim()
       && !row.querySelector('[name^="suministro_especificaciones"]').value.trim()
-      && !row.querySelector('[name^="suministro_presupuesto"]').value.trim();
+      && !row.querySelector('[name^="suministro_presupuesto"]')?.value.trim();
     (datos.suministros || []).forEach(s => {
       const blank = Array.from(wrap.querySelectorAll(".suministro-item")).find(isBlank);
       const row = blank || addRow();
       const q = name => row.querySelector(`[name^="suministro_${name}"]`);
       const tipoSel = row.querySelector("[data-sum-tipo]");
       const subSel = row.querySelector("[data-sum-subtipo]");
+      const detSel = row.querySelector("[data-sum-detalle]");
       put(tipoSel, s.tipo);
-      subSel.innerHTML = renderSubtipoOptions(tipoSel.value);
-      put(subSel, s.subtipo);
+      refreshRowProducto(row, s);
+      if (subSel.value) put(subSel, subSel.value);
+      if (detSel.value) put(detSel, detSel.value);
       if (s.cantidad) put(q("unidades"), `${fmtNumEs(s.cantidad, 0, 3)} ${s.unidad || "unidades"}`);
-      if (s.importe) put(q("presupuesto"), euros(s.importe));
+      if (directo && s.importe) put(q("presupuesto"), euros(s.importe));
       put(q("fecha"), s.fecha);
       put(q("especificaciones"), s.especificaciones);
       // Un campo vacío nunca se lee como «revisado»: se dice qué falta
@@ -4117,6 +4382,8 @@
       }
     });
     if (!(datos.suministros || []).length) avisos.push("No se ha encontrado ningún suministro en el documento.");
+    if (directo) avisos.push(...(datos.importes || []));
+    else if ((datos.suministros || []).some(s => s.importe)) avisos.push("El documento lleva precios. El estudio no los recoge; siguen en el documento original.");
     return { filled, avisos: [...avisos, ...(datos.dudas || [])] };
   }
 
@@ -4177,6 +4444,8 @@
     const isRoleAdmin = creatorRole === "admin";
     directo = directo && isRoleAdmin;
     createDirectMode = directo;
+    createNotas = [];
+    createNuevos = [];
     const breadcrumbBase = directo
       ? `<a href="#admin/expedientes">Expedientes</a> / <span>Nuevo expediente</span>`
       : isRoleAdmin
@@ -4258,6 +4527,7 @@
             <div>
               <h3>${icon("box", 18)} 2. Suministros</h3>
             </div>
+            <button type="button" class="admin-quiet-button" id="toggleLotesBtn" hidden>Contraer todos</button>
           </div>
 
           <div id="suministrosContainer" style="display:grid;gap:12px">
@@ -4279,18 +4549,20 @@
           </div>
 
           <div style="display:grid;gap:14px">
+            ${isRoleAdmin ? `<div class="create-notas-list" id="createNotasList"></div>` : ""}
             <label class="create-exp-label">
-              <span>Notas del expediente ${isRoleAdmin ? "" : renderVisibilityHint("SOFEIN y tú")}</span>
-              <textarea name="notasExpediente" class="create-exp-input create-exp-textarea" rows="3" placeholder="${isRoleAdmin ? "Notas del expediente. Elige abajo quién puede verlas; sin marcar nada, son una anotación interna de SOFEIN." : "Añade notas o comentarios para SOFEIN."}"></textarea>
+              <span>Notas del ${directo ? "expediente" : "estudio"} ${isRoleAdmin ? "" : renderVisibilityHint("SOFEIN y tú")}</span>
+              <textarea name="notasExpediente" class="create-exp-input create-exp-textarea" rows="3" placeholder="${isRoleAdmin ? "Elige abajo quién puede ver esta nota; sin marcar nada, es una anotación interna de SOFEIN." : "Añade notas o comentarios para SOFEIN."}"></textarea>
             </label>
             ${isRoleAdmin ? `
               <div class="create-exp-visibility-picker">
-                <span>¿Quién puede ver estas notas?</span>
+                <span>¿Quién puede ver esta nota?</span>
                 <label><input type="checkbox" checked disabled /> SOFEIN</label>
                 <label><input type="checkbox" name="notasVisCliente" /> Cliente</label>
                 <label><input type="checkbox" name="notasVisProveedor" /> Proveedor</label>
                 <small class="doc-vis-warning" hidden></small>
               </div>
+              <button type="button" class="admin-quiet-button create-nota-save" id="saveNotaBtn">${icon("plus", 13)} Guardar y añadir otra nota</button>
             ` : ""}
 
             ${renderCreateAttachHTML("general", isRoleAdmin)}
@@ -4347,7 +4619,7 @@
   const formatEuro = n => fmtNumEs(n, 0, 2) + " €";
   const formatEuroUnit = n => fmtNumEs(n, 2, 2) + " €";
   const sumTipoKey = sum => String(sum?.tipo || "otros").toLowerCase();
-  const getSumUnidadesNum = sum => sum?.unidadesNum || parseInt(String(sum?.unidades || "").replace(/\D/g, ""), 10) || 1;
+  const getSumUnidadesNum = sum => sum?.unidadesNum || parseCantidad(sum?.unidades) || 1;
   const getProveedorConformidades = prv => (prv?.conformidades && prv.conformidades.length ? prv.conformidades : (prv?.homologaciones || []));
 
   function getProveedorCondiciones(prv, sum) {
@@ -4516,7 +4788,7 @@
     const venta = oferta ? oferta.precio : coste;
     const base = {
       estado: "borrador",
-      caracteristicas: { tipo: sum.tipo, subtipo: sum.subtipo || "", descripcion: sum.descripcion || sum.especificaciones || "", unidades: sum.unidades || "" },
+      caracteristicas: { tipo: sum.tipo, subtipo: sum.subtipo || "", detalle: sum.detalle || "", descripcion: sum.descripcion || sum.especificaciones || "", unidades: sum.unidades || "" },
       adjuntos,
       cumplimientos: (m.requisitosExigidosCliente && m.requisitosExigidosCliente.length ? m.requisitosExigidosCliente : (q && q.conformidades) || []).slice(),
       firmas: {},
@@ -4631,9 +4903,9 @@
           <div class="contract-block">
             <span class="reg-section-label">Características del suministro</span>
             <dl class="contract-dl">
-              <div><dt>Tipo</dt><dd>${escHTML(c.caracteristicas.tipo)}${c.caracteristicas.subtipo ? ` › ${escHTML(c.caracteristicas.subtipo)}` : ""}</dd></div>
+              <div><dt>Tipo</dt><dd>${escHTML(productoLabel(c.caracteristicas))}</dd></div>
               ${c.caracteristicas.descripcion ? `<div><dt>Descripción</dt><dd>${escHTML(c.caracteristicas.descripcion)}</dd></div>` : ""}
-              <div><dt>Unidades</dt><dd>${escHTML(c.caracteristicas.unidades || "—")}</dd></div>
+              <div><dt>${getUnidadInfo(c.caracteristicas.tipo).label}</dt><dd>${escHTML(c.caracteristicas.unidades || "—")}</dd></div>
             </dl>
           </div>
           <div class="contract-block">
@@ -4916,7 +5188,7 @@
         <div class="selector-info-grid">
           ${item("Tipo", `${icon(getSuministroTypeIcon(sum.tipo, sum.descripcion), 13)} ${escHTML(sum.tipo)}`)}
           ${item("Código de suministro", sum.id)}
-          ${item("Unidades", escHTML(sum.unidades || "—"))}
+          ${item(getUnidadInfo(sum.tipo).label, escHTML(sum.unidades || "—"))}
           ${item("Fecha solicitada (cliente)", sum.fechaEntrega || "—")}
           ${item("Expediente", exp.id)}
           ${item("Nombre del expediente", escHTML(getExpVisualMeta(exp).tituloGenerico))}
@@ -4924,6 +5196,7 @@
           ${canRoleSeeDestino(activeRole) ? item("Destino", escHTML(sum.destino || exp.destinatarioFinal)) : ""}
           ${item("Descripción", escHTML(sum.descripcion || sum.especificaciones || "—"), true)}
           ${item("Especificaciones", escHTML(sum.especificaciones || "—"), true)}
+          ${activeRole === "admin" && sum.notasInternas ? item(`Notas internas ${SOLO_SOFEIN_TAG}`, escHTML(sum.notasInternas), true) : ""}
         </div>
         <div class="selector-info-attachments">
           <span class="reg-section-label">${icon("file", 13)} Adjuntos del suministro</span>
@@ -5043,6 +5316,8 @@
   function renderVisibilityHint(text) {
     return `<small class="create-exp-visibility">${icon("eye", 11)} Lo verán: ${escHTML(text)}</small>`;
   }
+
+  const SOLO_SOFEIN_TAG = `<small class="create-exp-visibility">${icon("lock", 11)} Solo SOFEIN</small>`;
 
   function renderSelNoteBox({ field, ref, editable, hidden = false, label, hint = "", placeholder = "", value = "", visibility = "" }) {
     if (hidden) return "";
@@ -5304,7 +5579,7 @@
                 ${icon("inbox", 18)}
                 <div>
                   <strong>Tienes una petición de cotización de un cliente</strong>
-                  <p>${escHTML(sum.unidades || "")} uds de ${escHTML(sum.tipo || "")}${sum.descripcion ? ` (${escHTML(sum.descripcion)})` : ""} · fecha solicitada ${escHTML(sum.fechaEntrega || "—")}. Rellena tu oferta abajo y envíala a SOFEIN.</p>
+                  <p>${escHTML(cantidadTexto(sum.unidades, sum.tipo))} de ${escHTML(sum.tipo || "")}${sum.descripcion ? ` (${escHTML(sum.descripcion)})` : ""} · fecha solicitada ${escHTML(sum.fechaEntrega || "—")}. Rellena tu oferta abajo y envíala a SOFEIN.</p>
                 </div>
               </div>` : ""}
             <section class="selector-quote-status">
@@ -5333,7 +5608,7 @@
                   <input type="number" class="create-exp-input" id="quoteUnitPrice" min="0.01" step="0.01" required value="${hasOffer ? q.precioUnitario : ""}" ${isClosed ? "disabled" : ""} placeholder="Ej: 33,50" />
                 </label>
                 <label class="create-exp-label">
-                  <span>Precio total (${escHTML(sum.unidades)} uds)</span>
+                  <span>Precio total (${escHTML(cantidadTexto(sum.unidades, sum.tipo))})</span>
                   <input type="text" class="create-exp-input" id="quoteTotalPrice" readonly data-units="${units}" value="${hasOffer ? formatEuro(q.precioTotal) : ""}" placeholder="Se calcula solo" style="opacity:0.85;cursor:not-allowed" />
                 </label>
                 <label class="create-exp-label">
@@ -5799,7 +6074,7 @@
                 ${contratos.map(({ exp, sum, c }) => `
                   <tr>
                     <td><span class="dossier-sum-code">${escHTML(c.codigo)}</span></td>
-                    <td><strong>${escHTML(sum.tipo)}</strong><br><small style="color:var(--entity-muted)">${sum.id} · ${escHTML(sum.unidades || "")} uds</small></td>
+                    <td><strong>${escHTML(sum.tipo)}</strong><br><small style="color:var(--entity-muted)">${sum.id} · ${escHTML(cantidadTexto(sum.unidades, sum.tipo))}</small></td>
                     <td>${escHTML(c.firmantes.includes("cliente") ? c.partes.cliente.nombre : SOFEIN_PARTE.nombre)}</td>
                     <td>${c.firmas.proveedor ? (isContratoFirmado(c) ? `<span class="entity-status complete"><i></i>Firmado</span>` : `<span class="entity-status review"><i></i>Firmado por ti · falta ${c.firmantes.includes("cliente") ? "el cliente" : "SOFEIN"}</span>`) : `<span class="entity-status pending"><i></i>Pendiente de tu firma</span>`}</td>
                     <td><button class="${c.firmas.proveedor ? "admin-quiet-button" : "admin-primary-button"}" type="button" data-contract-open="${sum.id}" data-contract-id="${c.id}" data-exp-id="${exp.id}" style="white-space:nowrap">${icon("file", 13)} ${c.firmas.proveedor ? "Ver contrato" : "Revisar y firmar"}</button></td>
@@ -6581,7 +6856,7 @@
       ? "[Reservado]"
       : isRoleProveedor
         ? formatSuministrosBudgetSum(expSuministros, exp.presupuestoTotal)
-        : exp.presupuestoTotal;
+        : v.presupuesto;
 
     const summaryNextDeliveryDate = (isRoleProveedor && currentSum && currentSum.fechaEntrega)
       ? currentSum.fechaEntrega
@@ -6661,7 +6936,7 @@
                     <span class="sum-title-icon-inline">${icon(sumIconName, 14)}</span>
                     <span>${s.tipo}</span>
                   </h4>
-                  ${s.descripcion || s.especificaciones ? `<p class="dossier-sum-desc">${s.descripcion || s.especificaciones}</p>` : ""}
+                  ${s.descripcion || s.especificaciones ? `<p class="dossier-sum-desc">${escHTML(s.descripcion || s.especificaciones)}</p>` : ""}
                   <div class="dossier-sum-meta-rows">
                     <div class="dossier-sum-meta-row">
                       <span>Código de suministro</span>
@@ -6672,13 +6947,13 @@
                       <strong class="internal-code">${escHTML(getInternalCode(exp, s))}</strong>
                     </div>` : ""}
                     <div class="dossier-sum-meta-row">
-                      <span>Unidades</span>
-                      <strong>${s.unidades || "—"}</strong>
+                      <span>${getUnidadInfo(s.tipo).label}</span>
+                      <strong>${escHTML(s.unidades || "—")}</strong>
                     </div>
-                    <div class="dossier-sum-meta-row">
+                    ${!isStudyPage ? `<div class="dossier-sum-meta-row">
                       <span>Presupuesto estimado</span>
                       <strong>${!isDestinatario ? (s.presupuesto || exp.presupuestoTotal) : "[Reservado]"}</strong>
-                    </div>
+                    </div>` : ""}
                     <div class="dossier-sum-meta-row">
                       <span>Fecha de entrega</span>
                       <span class="suministro-date-wrap">
@@ -6691,6 +6966,11 @@
               `;
             }).join("")}
           </div>
+          ${isRoleAdmin && currentSum && currentSum.notasInternas ? `
+            <div class="dossier-exp-notes">
+              <span class="exp-v2-label">${icon("edit", 12)} Notas internas de ${currentSum.id} ${SOLO_SOFEIN_TAG}</span>
+              <p>${escHTML(currentSum.notasInternas)}</p>
+            </div>` : ""}
         </div>
       </details>
     ` : "";
@@ -7458,10 +7738,10 @@
               <span class="exp-v2-label">${summaryNumSuministrosLabel}</span>
               <strong class="exp-v2-val">${summaryNumSuministrosVal}</strong>
             </div>
-            <div class="dossier-exp-summary-item">
+            ${!isStudyPage ? `<div class="dossier-exp-summary-item">
               <span class="exp-v2-label">${summaryBudgetLabel}</span>
               <strong class="exp-v2-val">${summaryBudgetVal}</strong>
-            </div>
+            </div>` : ""}
             ${canRoleSeeDestino(activeRole) ? `<div class="dossier-exp-summary-item">
               <span class="exp-v2-label">Destino</span>
               <strong class="exp-v2-val" title="${exp.destinatarioFinal}">${exp.destinatarioFinal}</strong>
@@ -7490,12 +7770,12 @@
                 </ul>
               </div>`;
           })()}
-          ${exp.notas && (isRoleAdmin || (exp.notasVisibleTo || ["admin", "cliente"]).includes(activeRole)) ? `
+          ${getExpNotas(exp, activeRole).map(n => `
             <div class="dossier-exp-notes">
-              <span class="exp-v2-label">${icon("edit", 12)} Notas del expediente ${isRoleAdmin ? renderVisibilityHint((exp.notasVisibleTo || ["admin", "cliente"]).length === 1 ? "solo SOFEIN (interna)" : ["SOFEIN", ...(exp.notasVisibleTo || ["admin", "cliente"]).filter(r => r !== "admin").map(r => r === "cliente" ? "cliente" : "proveedor")].join(", ")) : ""}</span>
-              <p>${escHTML(exp.notas)}</p>
+              <span class="exp-v2-label">${icon("edit", 12)} Notas del ${exp.origen === "directo" ? "expediente" : "estudio"} ${isRoleAdmin ? renderVisibilityHint(notaVisibilityText(n.visibleTo)) : ""}</span>
+              <p>${escHTML(n.texto)}</p>
             </div>
-          ` : ""}
+          `).join("")}
         </section>
 
         <!-- 2. Suministros del expediente (Filtrados por perfil, con título más legible) -->
@@ -8141,7 +8421,7 @@
       }
       case "descripcion": {
         const descs = Array.from(new Set(optionRows.map(s => s.descripcion).filter(Boolean))).sort();
-        return descs.map(d => `<option value="${d}" ${suministrosFilters.descripcion === d ? "selected" : ""}>${d.length > 28 ? d.slice(0, 26) + "…" : d}</option>`).join("");
+        return descs.map(d => `<option value="${escHTML(d)}" ${suministrosFilters.descripcion === d ? "selected" : ""}>${escHTML(d.length > 28 ? d.slice(0, 26) + "…" : d)}</option>`).join("");
       }
       case "unidades": {
         return fixedOptions([["gt10k", "&gt; 10.000"], ["1k-10k", "1.000 – 10.000"], ["lt1k", "&lt; 1.000"]]);
@@ -8369,13 +8649,13 @@
         case "descripcion":
           return `
             <td class="suministro-desc-cell">
-              <span>${s.descripcion || '—'}</span>
+              <span>${escHTML(s.descripcion || "—")}</span>
             </td>
           `;
         case "unidades":
           return `
             <td class="suministro-units">
-              <span>${s.unidades}</span>
+              <span>${escHTML(s.unidades)}</span>
             </td>
           `;
         case "expediente":
@@ -8916,6 +9196,8 @@
         { key: "tipo", label: "Tipo de producto", type: "tags", single: true, createLabel: "Crear", placeholder: "Elige o crea un tipo", required: true, minWidth: "180px", tag: true,
           suggest: () => uniqueCatalogValues("productos", "tipo", PRODUCTO_TIPOS) },
         { key: "subtipo", label: "Subtipo", placeholder: "Ej: Hormigón", minWidth: "150px" },
+        { key: "detalles", label: "Detalle", type: "tags", createLabel: "Añadir", placeholder: "Ej: Roble", minWidth: "180px", tag: true,
+          suggest: () => uniqueCatalogValues("productos", "detalles") },
         { key: "norma", label: "Norma/s de referencia", type: "tags", createLabel: "Añadir", placeholder: "Añadir norma", minWidth: "220px", tag: true,
           suggest: () => uniqueCatalogValues("productos", "norma") }
       ],
@@ -9179,6 +9461,11 @@
     `;
   }
 
+  function nextCatalogId(kind) {
+    const maxNum = CATALOGOS[kind].reduce((m, i) => Math.max(m, parseInt(String(i.id).split("-")[1], 10) || 0), 0);
+    return `${CATALOG_DEFS[kind].idPrefix}-${String(maxNum + 1).padStart(2, "0")}`;
+  }
+
   function saveCatalogRow(kind, rowId) {
     const def = CATALOG_DEFS[kind];
     const row = document.querySelector(`[data-cat-row="${rowId}"][data-cat-kind="${kind}"]`);
@@ -9213,8 +9500,7 @@
     }
 
     if (rowId === "__new") {
-      const maxNum = list.reduce((m, i) => Math.max(m, parseInt(String(i.id).split("-")[1], 10) || 0), 0);
-      const item = { id: `${def.idPrefix}-${String(maxNum + 1).padStart(2, "0")}`, ...values };
+      const item = { id: nextCatalogId(kind), ...values };
       list.unshift(item);
       showToast(`✓ ${def.singular.charAt(0).toUpperCase() + def.singular.slice(1)} "${item.nombre}" añadido al catálogo`);
     } else {
@@ -11933,14 +12219,8 @@
     bindCreateAttachments();
     const createSumsWrap = document.getElementById("suministrosContainer");
     if (createSumsWrap) {
-      createSumsWrap.addEventListener("change", e => {
-        const tipoSel = e.target.closest && e.target.closest("[data-sum-tipo]");
-        if (!tipoSel) return;
-        const subSel = tipoSel.closest(".suministro-item")?.querySelector("[data-sum-subtipo]");
-        if (subSel) subSel.innerHTML = renderSubtipoOptions(tipoSel.value);
-      });
-      createSumsWrap.addEventListener("input", syncCreateExpSummary);
-      createSumsWrap.addEventListener("change", syncCreateExpSummary);
+      bindCreateSuministros(createSumsWrap);
+      bindCreateNotas(document.getElementById("createExpedienteFullForm"));
       syncCreateExpSummary();
     }
 
@@ -11994,6 +12274,8 @@
       createForm.addEventListener("submit", e => {
         e.preventDefault();
         if (createForm.dataset.reviewed !== "1") {
+          // Un valor nuevo escrito sin pulsar «Añadir» también cuenta
+          createForm.querySelectorAll(".create-nuevo:not([hidden])").forEach(box => commitNuevoValor(box.closest(".suministro-item"), box.dataset.nuevo));
           openCreateReviewModal(createForm, () => { createForm.dataset.reviewed = "1"; createForm.requestSubmit(); });
           return;
         }
@@ -12010,8 +12292,7 @@
         const items = document.querySelectorAll("#suministrosContainer .suministro-item");
         const suministrosList = [];
         items.forEach(it => {
-          const mat = it.querySelector("[data-sum-tipo]")?.value || "Otros";
-          const subtipo = it.querySelector("[data-sum-subtipo]")?.value || "";
+          const { tipo: mat, subtipo, detalle } = readRowProducto(it);
           const units = it.querySelector('[name^="suministro_unidades"]')?.value.trim() || "Cantidad según pliego";
           const espec = it.querySelector('[name^="suministro_especificaciones"]')?.value.trim() || "";
           const pres = it.querySelector('[name^="suministro_presupuesto"]')?.value.trim() || "";
@@ -12023,6 +12304,8 @@
             coste: costeSum,
             material: mat,
             subtipo,
+            detalle,
+            notasInternas: it.querySelector('[name^="suministro_notas"]')?.value.trim() || "",
             unidades: units,
             especificaciones: espec,
             presupuesto: pres,
@@ -12030,7 +12313,6 @@
             adjuntos: readCreateAttachments(it.querySelector(".create-attach"))
           });
         });
-        const notasExpediente = (form.get("notasExpediente") || "").trim();
         const adjuntosGenerales = readCreateAttachments(document.querySelector('#createExpedienteFullForm .create-attach[data-attach-scope="general"]'));
 
         const primaryMat = suministrosList[0] ? suministrosList[0].material : "Material Ferroviario";
@@ -12086,8 +12368,7 @@
           proveedor: directo ? ([...new Set(suministrosList.map(x => x.proveedor))].length === 1 ? suministrosList[0].proveedor : "Varios proveedores") : isRoleAdmin ? "Pendiente de matching y cotización" : "Pendiente de asignación por SOFEIN",
           origen: directo ? "directo" : "estudio",
           presupuestoTotal: presupuesto,
-          notas: notasExpediente,
-          notasVisibleTo: ["admin", ...(!isRoleAdmin || form.get("notasVisCliente") ? ["cliente"] : []), ...(isRoleAdmin && form.get("notasVisProveedor") ? ["proveedor"] : [])],
+          notas: readCreateNotas(createForm),
           faseActual: firstPhase, // Estudio: SOFEIN a Proveedores, cliente a Alcance (validación previa). Directo: Gestión del pedido
           plazoPactado: isRoleAdmin ? "45 días" : "Pendiente de cotización",
           plazoRealEstimado: isRoleAdmin ? "45 días" : "Pendiente de validación",
@@ -12117,9 +12398,13 @@
             num: numStr,
             tipo: s.material,
             subtipo: s.subtipo || "",
-            descripcion: s.subtipo ? `${s.subtipo}${s.especificaciones ? ` · ${s.especificaciones}` : ""}` : s.especificaciones,
+            detalle: s.detalle || "",
+            notasInternas: s.notasInternas,
+            // Subtipo o detalle escrito por el cliente que aún no está en el catálogo: entra al validar SOFEIN
+            nuevoEnCatalogo: createNuevos.some(n => n.tipo === s.material && ((n.subtipo && n.subtipo === s.subtipo && !n.detalles.length) || (n.subtipo === s.subtipo && n.detalles.includes(s.detalle)))),
+            descripcion: [s.subtipo, s.detalle, s.especificaciones].filter(Boolean).join(" · "),
             unidades: s.unidades,
-            unidadesNum: parseInt(s.unidades.replace(/\D/g, ""), 10) || 1,
+            unidadesNum: parseCantidad(s.unidades) || 1,
             especificaciones: s.especificaciones,
             presupuesto: s.presupuesto || null,
             adjunto: sumDocs[0] ? sumDocs[0].file : null,
@@ -13128,7 +13413,7 @@
           exp: c.exp, sumId: c.sum?.id || null, roles: ["proveedor"],
           categoria: "Cotización",
           titulo: `SOFEIN te pide cotización para ${c.sumLabel}`,
-          descripcion: c.sum ? `${c.sum.unidades} uds · entrega objetivo ${c.sum.fechaEntrega}` : "",
+          descripcion: c.sum ? `${cantidadTexto(c.sum.unidades, c.sum.tipo)} · entrega objetivo ${c.sum.fechaEntrega}` : "",
           accion: "Presentar oferta", ruta: c.ruta
         });
       }
@@ -13308,7 +13593,7 @@
           exp: c.exp, sumId: c.sum?.id || null, roles: ["proveedor"],
           categoria: "Cotización",
           titulo: `SOFEIN te pide cotización para ${c.sumLabel}`,
-          descripcion: `Expediente ${c.exp.id} · ${c.sum ? `${c.sum.unidades} uds · entrega objetivo ${c.sum.fechaEntrega}` : ""}`,
+          descripcion: `Expediente ${c.exp.id} · ${c.sum ? `${cantidadTexto(c.sum.unidades, c.sum.tipo)} · entrega objetivo ${c.sum.fechaEntrega}` : ""}`,
           accion: "Presentar oferta", ruta: c.ruta
         });
       }
@@ -14062,6 +14347,7 @@
     const modalWrap = document.getElementById("modalContainer");
     if (!exp || !modalWrap) return;
 
+    const nuevosCatalogo = SUMINISTROS.filter(s => s.expId === exp.id && s.nuevoEnCatalogo);
     const allDocs = getExpCreationDocs(exp);
     const uniqueDocs = [];
     const seen = new Set();
@@ -14082,10 +14368,16 @@
           </div>
           <form id="modalValidateExpForm">
             <div class="procurement-modal-body" style="gap:14px">
-              ${exp.notas ? `
+              ${getExpNotas(exp).map(n => `
                 <div class="dossier-exp-notes" style="margin:0">
                   <span class="exp-v2-label">${icon("edit", 12)} Notas del cliente</span>
-                  <p>${escHTML(exp.notas)}</p>
+                  <p>${escHTML(n.texto)}</p>
+                </div>
+              `).join("")}
+              ${nuevosCatalogo.length ? `
+                <div class="dossier-exp-notes" style="margin:0">
+                  <span class="exp-v2-label">${icon("box", 12)} Nuevo en el catálogo</span>
+                  <p>Al validar se añadirá al catálogo de Productos: ${nuevosCatalogo.map(x => escHTML(productoLabel(x))).join(", ")}.</p>
                 </div>
               ` : ""}
               <div style="display:grid;gap:8px">
@@ -14136,6 +14428,10 @@
         d.state = "complete";
       });
 
+      nuevosCatalogo.forEach(s => {
+        addProductoToCatalog(s.tipo, s.subtipo, s.detalle);
+        s.nuevoEnCatalogo = false;
+      });
       exp.estado = "review";
       exp.faseActual = 1;
       exp.desviacionDias = "0 días (En plazo)";
@@ -14976,7 +15272,7 @@
                 <span>Detalle <small class="create-exp-visibility">${icon("lock", 11)} Solo SOFEIN</small></span>
                 <textarea name="detalle" rows="3" placeholder="Notas internas de seguimiento…" style="padding:9px 11px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem;line-height:1.45"></textarea>
               </label>
-              ${renderCreateAttachHTML("anotacion", false, Infinity)}
+              ${renderCreateAttachHTML("anotacion", false)}
             </div>
             <div class="procurement-modal-footer">
               <button class="admin-quiet-button" type="button" id="cancelAddCambioLogBtn">Cancelar</button>
@@ -15253,7 +15549,7 @@
                 ${changeRow("unidades", "Nueva cantidad de unidades", "text", prev0.unidades, reg?.nuevasUnidades, "Ej: 15.000")}
                 ${changeRow("presupuesto", "Nuevo presupuesto", "text", prev0.presupuesto, reg?.nuevoPresupuesto, "Ej: 295.000 €")}
               </div>
-              ${renderCreateAttachHTML("registro", true, Infinity)}
+              ${renderCreateAttachHTML("registro", true)}
             </div>
             <div class="procurement-modal-footer">
               <button class="admin-quiet-button" type="button" id="cancelRegModalBtn">Cancelar</button>

@@ -2,6 +2,19 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-22 · Claude · rama `claude/project-thread-7cng7m` · Reunión con Flor, lote 3: formulario de crear estudio (v84)
+
+**Sin publicar en producción.** Versión de prueba separada: parte de la v83 (`claude/project-thread-b9q3ui`), que sigue congelada para la revisión de Flor.
+- Tercer nivel «Detalle» (traviesas › madera › roble). Los valores viven en el catálogo de Productos (`detalles`, columna nueva), así que los listados de Flor se cargan ahí. Los actuales son ejemplos.
+- «Otros» siempre en el tipo; «Especial» y «+ Nuevo» siempre en el subtipo; «+ Nuevo» también en el detalle. Lo que añade SOFEIN entra al momento en el catálogo; lo que añade el cliente, cuando SOFEIN valida la solicitud (`nuevoEnCatalogo`).
+- Lotes plegables, con resumen en la cabecera y «Contraer todos». Si falta un dato obligatorio en uno contraído, se abre solo.
+- Notas internas por suministro (`notasInternas`, solo SOFEIN; se ven en la ficha y en el selector de proveedores). Varias notas al crear, cada una con su visibilidad: `exp.notas` pasa a ser una lista `{ texto, visibleTo }`.
+- Presupuesto fuera del estudio (crear, tarjetas, ficha y filtro). En Expedientes sigue; si viene de un estudio, es la suma de lo adjudicado.
+- Adjuntos sin límite de número. El campo de cantidad cambia de nombre y unidad con el tipo (`getUnidadInfo`): toneladas en balasto, unidades en el resto.
+- «Crear desde documento» también rellena el detalle; en un estudio ignora los precios y lo avisa.
+
+**Pendiente:** listados de Flor para «Detalle». Lotes 4 (catálogos) y 5 (lógica).
+
 ## 2026-12-22 · Claude · rama `claude/project-thread-b9q3ui` · Barra de estado también en Estudios (v83)
 
 **Sin publicar en producción.** Pedido por Guillermo.
