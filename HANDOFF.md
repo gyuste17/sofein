@@ -13,7 +13,9 @@ Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyect
 
 - **v87:** decisión de Guillermo: el tratamiento de la madera es un servicio añadido de la oferta, no un suministro. En la oferta convencional hay un botón propio si el estudio lleva madera (`esMadera`).
 
-**Pendiente:** servicios adicionales fuera de la oferta convencional (no convencional y expedientes creados desde cero). Listados de Flor para «Detalle».
+- **v88:** servicios adicionales en los expedientes creados desde cero, al crearlos y en su ficha (`exp.servicios`). Suman en el presupuesto; los ven SOFEIN y el cliente. En convencional, la ficha del expediente enseña los de la oferta aceptada.
+
+**Pendiente:** servicios adicionales en estudios no convencionales; falta que Guillermo diga quién los cobra. Listados de Flor para «Detalle».
 
 ## 2026-12-22 · Claude · rama `claude/project-thread-7cng7m` · Reunión con Flor, lote 3: formulario de crear estudio (v84)
 

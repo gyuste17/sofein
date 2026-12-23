@@ -10758,6 +10758,13 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .conv-services { display: grid; gap: 8px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--entity-line); border-radius: 10px; }
 .conv-service-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .conv-service-row { display: grid; grid-template-columns: minmax(0, 1fr) 160px auto; gap: 8px; align-items: center; }
+.servicios-rows, .servicios-read { display: grid; gap: 8px; }
+.servicios-rows:empty { display: none; }
+.dossier-servicios { display: grid; gap: 8px; }
+.dossier-servicios small { font-size: 0.74rem; color: var(--entity-muted); }
+.dossier-servicios-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.conv-service-read span { min-width: 0; overflow-wrap: anywhere; }
+.conv-service-read strong { white-space: nowrap; }
 .conv-service-read { display: flex; justify-content: space-between; gap: 12px; font-size: 0.82rem; color: var(--entity-text); }
 .conv-offer-price small { font-size: 0.74rem; color: var(--entity-muted); }
 .conv-total-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--entity-line); font-size: 0.82rem; color: var(--entity-muted); }

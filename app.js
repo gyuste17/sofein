@@ -4335,6 +4335,7 @@
     const proceso = isAdmin ? (fd.get("proceso") === "convencional" ? "CONVENCIONAL" : "NO CONVENCIONAL") : "";
     const nAdj = form.querySelectorAll(".create-attach-list > *").length;
     const notas = readCreateNotas(form);
+    const servicios = readServiciosEditor(form.querySelector("[data-servicios-editor]")) || [];
     modalWrap.innerHTML = `
       <div class="procurement-modal-backdrop" id="reviewCreateBackdrop">
         <div class="procurement-modal" style="width:min(640px,100%)">
@@ -4354,6 +4355,7 @@
             </dl>
             <span class="reg-section-label">Suministros</span>
             ${renderCreateSumLinesHTML(readCreateSumLines(), directo)}
+            ${servicios.length ? `<span class="reg-section-label">Servicios adicionales</span><div class="servicios-read">${renderServiciosReadHTML(servicios)}</div>` : ""}
             <p class="create-review-note">${isAdmin ? `Al crearlo, el cliente recibirá un aviso para confirmar que los datos son correctos.` : "SOFEIN revisará la solicitud y te avisará cuando la valide."}</p>
           </div>
           <div class="procurement-modal-footer">
@@ -4637,6 +4639,7 @@
           <button class="suministro-add-btn" type="button" id="addSuministroRowBtn">
             ${icon("plus", 14)} Añadir otro suministro al ${directo ? "expediente" : "estudio"}
           </button>
+          ${directo ? renderServiciosEditorHTML() : ""}
         </section>
 
         <!-- Bloque 3: Notas y adjuntos -->
@@ -4783,6 +4786,109 @@
     return isConvencional(exp) && (!of || of.estado === "cambios") && getConvOfferSums(exp).some(s => getQuotesValidadas(ensureSuministroMatching(exp, s)).length);
   };
   const sumaPrecios = list => Math.round(list.reduce((t, x) => t + (Number(x.precio) || 0), 0) * 100) / 100;
+
+  /* Servicios adicionales: conceptos con precio que no son suministros y no llevan cotización de proveedor.
+     En convencional van en la oferta; en un expediente creado desde cero, en exp.servicios. */
+  const SERVICIO_TRATAMIENTO = "Tratamiento de la madera"; // servicio, no suministro (Guillermo, 23 dic)
+  const SERVICIOS_SUGERIDOS = ["Transporte a obra", "Logística", SERVICIO_TRATAMIENTO, "Descarga y acopio en obra", "Almacenaje", "Inspección en fábrica"];
+  const renderServiciosDatalist = id => `<datalist id="${id}">${SERVICIOS_SUGERIDOS.map(x => `<option value="${x}"></option>`).join("")}</datalist>`;
+
+  // Los que ven SOFEIN y el cliente en la ficha del expediente. El proveedor y el destinatario, no
+  function getExpServicios(exp, role = activeRole) {
+    if (role !== "admin" && role !== "cliente") return [];
+    if (exp.origen === "directo") return exp.servicios || [];
+    const of = isConvencional(exp) ? getConvOferta(exp) : null;
+    return of && of.estado === "aceptada" ? of.servicios : [];
+  }
+  // Presupuesto de un expediente creado desde cero: suministros + servicios
+  function recalcPresupuestoDirecto(exp) {
+    const sums = SUMINISTROS.filter(s => s.expId === exp.id).map(s => ({ precio: parseBudgetNumber(s.presupuesto) }));
+    const total = sumaPrecios([...sums, ...(exp.servicios || [])]);
+    if (total) exp.presupuestoTotal = formatEuro(total);
+  }
+
+  // Editor de servicios (crear expediente y ventana de edición)
+  const renderServicioRowHTML = (x = { nombre: "", precio: "" }) => `
+    <div class="conv-service-row" data-servicio-row>
+      <input class="create-exp-input" data-conv-serv-name data-servicio-nombre list="serviciosList" maxlength="120" value="${escHTML(x.nombre)}" placeholder="Ej: Transporte a obra" aria-label="Servicio" />
+      <input type="number" class="create-exp-input" data-servicio-precio min="0.01" step="0.01" inputmode="decimal" value="${x.precio}" placeholder="Precio (€)" aria-label="Precio del servicio" />
+      <button class="admin-quiet-button" type="button" data-servicio-del aria-label="Quitar servicio">${icon("x", 13)}</button>
+    </div>`;
+  const renderServiciosEditorHTML = (list = []) => `
+    <div class="conv-services" data-servicios-editor>
+      <div class="conv-line-head"><strong>Servicios adicionales</strong><small>Transporte, logística, tratamiento de la madera u otros que no son suministros. ${renderVisibilityHint("SOFEIN y el cliente")}</small></div>
+      <div class="servicios-rows" data-servicios-rows>${list.map(renderServicioRowHTML).join("")}</div>
+      ${renderServiciosDatalist("serviciosList")}
+      <div class="conv-service-actions"><button class="admin-quiet-button" type="button" data-servicio-add>${icon("plus", 13)} Añadir servicio</button></div>
+    </div>`;
+  function bindServiciosEditor(box) {
+    if (!box) return;
+    const rows = box.querySelector("[data-servicios-rows]");
+    box.querySelector("[data-servicio-add]").addEventListener("click", () => {
+      rows.insertAdjacentHTML("beforeend", renderServicioRowHTML());
+      rows.lastElementChild.querySelector("[data-servicio-nombre]").focus();
+    });
+    rows.addEventListener("click", e => e.target.closest("[data-servicio-del]")?.closest("[data-servicio-row]").remove());
+  }
+  // Devuelve null (y avisa) si a una fila le falta el nombre o el precio; las vacías no cuentan
+  function readServiciosEditor(box) {
+    if (!box) return [];
+    const rows = Array.from(box.querySelectorAll("[data-servicio-row]")).map(r => {
+      const nombre = r.querySelector("[data-servicio-nombre]");
+      const precio = r.querySelector("[data-servicio-precio]");
+      return { r, nombre, precio, n: nombre.value.trim(), p: Math.round((parseFloat(precio.value) || 0) * 100) / 100 };
+    }).filter(x => x.n || x.precio.value);
+    const mal = rows.find(x => !x.n || x.p <= 0);
+    if (mal) {
+      showToast("⚠️ Cada servicio necesita nombre y precio");
+      (mal.n ? mal.precio : mal.nombre).focus();
+      return null;
+    }
+    return rows.map(x => ({ nombre: x.n, precio: x.p }));
+  }
+  const renderServiciosReadHTML = list => list.map(x => `<div class="conv-service-read"><span>${escHTML(x.nombre)}</span><strong>${formatEuro(x.precio)}</strong></div>`).join("");
+
+  function openServiciosModal(exp) {
+    const modalWrap = document.getElementById("modalContainer");
+    if (!modalWrap) return;
+    modalWrap.innerHTML = `
+      <div class="procurement-modal-backdrop" id="serviciosBackdrop">
+        <div class="procurement-modal" style="width:min(640px,100%)">
+          <div class="procurement-modal-head">
+            <div><h3>Servicios adicionales de ${exp.id}</h3></div>
+            <button type="button" data-servicios-close aria-label="Cerrar">×</button>
+          </div>
+          <div class="procurement-modal-body">${renderServiciosEditorHTML(exp.servicios || [])}</div>
+          <div class="procurement-modal-footer">
+            <button class="admin-quiet-button" type="button" data-servicios-close>Cancelar</button>
+            <button class="admin-primary-button" type="button" id="saveServiciosBtn">${icon("check", 14)} Guardar servicios</button>
+          </div>
+        </div>
+      </div>`;
+    const back = document.getElementById("serviciosBackdrop");
+    const editor = back.querySelector("[data-servicios-editor]");
+    const close = () => { modalWrap.innerHTML = ""; };
+    bindServiciosEditor(editor);
+    back.addEventListener("click", e => { if (e.target === back || e.target.closest("[data-servicios-close]")) close(); });
+    document.getElementById("saveServiciosBtn").addEventListener("click", () => {
+      const list = readServiciosEditor(editor);
+      if (!list) return;
+      if (JSON.stringify(list) === JSON.stringify(exp.servicios || [])) { close(); return; }
+      exp.servicios = list;
+      recalcPresupuestoDirecto(exp);
+      const detalle = list.length ? list.map(x => `${x.nombre}: ${formatEuro(x.precio)}`).join(" · ") : "Sin servicios adicionales";
+      addExpedienteCambioLog(exp, { tipo: "Servicios", suministro: "General", titulo: "SOFEIN actualiza los servicios adicionales", detalle, soloAdmin: true });
+      pushAutoNotice({
+        exp, roles: ["cliente"], categoria: "Servicios",
+        titulo: `SOFEIN ha actualizado los servicios adicionales de ${exp.id}`,
+        descripcion: `${detalle}. Presupuesto: ${exp.presupuestoTotal}.`,
+        accion: "Ver expediente"
+      });
+      close();
+      showToast("✓ Servicios guardados. El cliente ha recibido un aviso.");
+      renderApp();
+    });
+  }
 
   // items: [{ sum, q, precio }] · servicios: [{ nombre, precio }]
   function buildOfertaVersion(items, servicios, v, fecha) {
@@ -5559,8 +5665,6 @@
        <button class="admin-primary-button" type="button" data-switch-selector-step="oferta_cliente" ${ref}>${icon("file", 14)} ${of ? "Preparar nueva versión" : "Preparar oferta"}</button>`);
   }
 
-  // El tratamiento de la madera es un servicio de la oferta, no un suministro (Guillermo, 23 dic)
-  const SERVICIO_TRATAMIENTO = "Tratamiento de la madera";
   const esMadera = sum => /madera/i.test([sum.tipo, sum.subtipo, sum.detalle, sum.descripcion].filter(Boolean).join(" "));
 
   // Formulario de SOFEIN: ve el coste de cada proveedor y escribe el precio al cliente. Una oferta para todo el estudio
@@ -5619,7 +5723,7 @@
               <input type="number" class="create-exp-input" min="0.01" step="0.01" inputmode="decimal" data-conv-serv-price="${i}" value="${x.precio ?? ""}" placeholder="Precio (€)" aria-label="Precio del servicio" />
               <button class="admin-quiet-button" type="button" data-conv-serv-del="${i}" aria-label="Quitar servicio">${icon("x", 13)}</button>
             </div>`).join("")}
-          <datalist id="convServiciosList">${["Transporte a obra", "Logística", SERVICIO_TRATAMIENTO, "Descarga y acopio en obra", "Almacenaje", "Inspección en fábrica"].map(x => `<option value="${x}"></option>`).join("")}</datalist>
+          ${renderServiciosDatalist("convServiciosList")}
           <div class="conv-service-actions">
             <button class="admin-quiet-button" type="button" data-conv-serv-add="">${icon("plus", 13)} Añadir servicio</button>
             ${ofrecerTratamiento ? `<button class="admin-quiet-button" type="button" data-conv-serv-add="${SERVICIO_TRATAMIENTO}">${icon("plus", 13)} Añadir tratamiento de la madera</button>` : ""}
@@ -5678,7 +5782,7 @@
         ${of.servicios.length ? `
           <div class="conv-services is-readonly">
             <div class="conv-line-head"><strong>Servicios adicionales</strong></div>
-            ${of.servicios.map(x => `<div class="conv-service-read"><span>${escHTML(x.nombre)}</span><strong>${formatEuro(x.precio)}</strong></div>`).join("")}
+            ${renderServiciosReadHTML(of.servicios)}
           </div>` : ""}
         <div class="conv-total-row"><span>Total de la oferta</span><strong class="selector-quote-price">${formatEuro(of.total)}</strong>
           ${isAdmin ? `<small>${icon("lock", 11)} Coste de los suministros: ${formatEuro(coste)}</small>` : ""}</div>
@@ -6586,7 +6690,10 @@
         sum.unidades = r.nuevasUnidades;
         sum.unidadesNum = parseInt(r.nuevasUnidades.replace(/\D/g, ""), 10) || sum.unidadesNum;
       }
-      if (r.nuevoPresupuesto) sum.presupuesto = r.nuevoPresupuesto;
+      if (r.nuevoPresupuesto) {
+        sum.presupuesto = r.nuevoPresupuesto;
+        if (exp.origen === "directo") recalcPresupuestoDirecto(exp);
+      }
     }
 
     const year = new Date().getFullYear();
@@ -8044,6 +8151,20 @@
               </div>
             </div>
           </div>
+          ${(() => {
+            if (isStudyPage) return "";
+            const servicios = getExpServicios(exp);
+            const editable = isRoleAdmin && exp.origen === "directo" && !expView.cerrado && !expView.finalizado;
+            if (!servicios.length && !editable) return "";
+            return `
+              <div class="dossier-exp-notes dossier-servicios">
+                <div class="dossier-servicios-head">
+                  <span class="exp-v2-label">${icon("truck", 12)} Servicios adicionales ${isRoleAdmin ? renderVisibilityHint("SOFEIN y el cliente") : ""}</span>
+                  ${editable ? `<button type="button" class="admin-quiet-button" data-edit-servicios="${exp.id}">${icon(servicios.length ? "edit" : "plus", 12)} ${servicios.length ? "Editar" : "Añadir servicio"}</button>` : ""}
+                </div>
+                ${servicios.length ? `<div class="servicios-read">${renderServiciosReadHTML(servicios)}</div><small>Incluidos en el presupuesto.</small>` : ""}
+              </div>`;
+          })()}
           ${getExpNotas(exp, activeRole).map(n => `
             <div class="dossier-exp-notes">
               <span class="exp-v2-label">${icon("edit", 12)} Notas del ${exp.origen === "directo" ? "expediente" : "estudio"} ${isRoleAdmin ? renderVisibilityHint(notaVisibilityText(n.visibleTo)) : ""}</span>
@@ -12509,6 +12630,7 @@
     if (createSumsWrap) {
       bindCreateSuministros(createSumsWrap);
       bindCreateNotas(document.getElementById("createExpedienteFullForm"));
+      bindServiciosEditor(createSumsWrap.closest("form").querySelector("[data-servicios-editor]"));
       syncCreateExpSummary();
     }
 
@@ -12556,6 +12678,11 @@
       bindCreateFromDoc(document.getElementById("createExpedienteFullForm"), addSuministroRow);
     }
 
+    document.querySelector("[data-edit-servicios]")?.addEventListener("click", e => {
+      const exp = EXPEDIENTES.find(x => x.id === e.currentTarget.dataset.editServicios);
+      if (exp) openServiciosModal(exp);
+    });
+
     // Constructor de Expediente: Envío del Formulario (Pantalla 1)
     const createForm = document.getElementById("createExpedienteFullForm");
     if (createForm) {
@@ -12564,6 +12691,7 @@
         if (createForm.dataset.reviewed !== "1") {
           // Un valor nuevo escrito sin pulsar «Añadir» también cuenta
           createForm.querySelectorAll(".create-nuevo:not([hidden])").forEach(box => commitNuevoValor(box.closest(".suministro-item"), box.dataset.nuevo));
+          if (!readServiciosEditor(createForm.querySelector("[data-servicios-editor]"))) return;
           openCreateReviewModal(createForm, () => { createForm.dataset.reviewed = "1"; createForm.requestSubmit(); });
           return;
         }
@@ -12658,6 +12786,7 @@
           origen: directo ? "directo" : "estudio",
           presupuestoTotal: presupuesto,
           notas: readCreateNotas(createForm),
+          servicios: directo ? readServiciosEditor(createForm.querySelector("[data-servicios-editor]")) || [] : [],
           faseActual: firstPhase, // Estudio: SOFEIN a Proveedores, cliente a Alcance (validación previa). Directo: Gestión del pedido
           plazoPactado: isRoleAdmin ? "45 días" : "Pendiente de cotización",
           plazoRealEstimado: isRoleAdmin ? "45 días" : "Pendiente de validación",
@@ -12733,6 +12862,7 @@
         SUMINISTROS.unshift(...newSums);
 
         if (directo) {
+          if (newExpediente.servicios.length) recalcPresupuestoDirecto(newExpediente);
           addExpedienteCambioLog(newExpediente, {
             tipo: "Alta de expediente", suministro: "General", fase: EXP_FIRST_PHASE,
             titulo: `SOFEIN crea el expediente desde cero para ${cliente} (${procesoLabel(newExpediente)})`,
