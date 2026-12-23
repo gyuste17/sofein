@@ -15,7 +15,9 @@ Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyect
 
 - **v88:** servicios adicionales en los expedientes creados desde cero, al crearlos y en su ficha (`exp.servicios`). Suman en el presupuesto; los ven SOFEIN y el cliente. En convencional, la ficha del expediente enseña los de la oferta aceptada.
 
-**Pendiente:** servicios adicionales en estudios no convencionales; falta que Guillermo diga quién los cobra. Listados de Flor para «Detalle».
+- **v89:** servicios en no convencional. Decisión de Guillermo: los cobra el proveedor (los pone en su cotización; van a la comparativa y al contrato). SOFEIN puede añadir desde la ficha los que cobre él, fuera de ese contrato. En expedientes desde cero no convencionales se elige quién cobra cada uno. Corregido: en móvil se perdía el primer toque en «Revisar y crear» al venir del campo de cantidad.
+
+**Pendiente:** listados de Flor para «Detalle».
 
 ## 2026-12-22 · Claude · rama `claude/project-thread-7cng7m` · Reunión con Flor, lote 3: formulario de crear estudio (v84)
 

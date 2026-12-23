@@ -2878,9 +2878,9 @@
     const proximaEntregaTone = exp.proximaEntregaTone || preset.proximaEntregaTone || "ontime";
     const cardSuministros = exp._pageSums || getExpSuministrosForRole(exp, role);
     const presupuestoVal = role === "proveedor"
-      ? formatSuministrosBudgetSum(cardSuministros.map(s => (s.costeProveedor ? { presupuesto: s.costeProveedor } : s)), exp.presupuestoTotal)
+      ? formatSuministrosBudgetSum(cardSuministros.map(s => (s.costeProveedor ? { presupuesto: s.costeProveedor } : s)), exp.presupuestoTotal, exp.origen === "directo" ? getExpServicios(exp, role) : [])
       // Creado desde un estudio: no hay presupuesto previo, vale la suma de lo adjudicado
-      : parseBudgetNumber(exp.presupuestoTotal) ? exp.presupuestoTotal : formatSuministrosBudgetSum(cardSuministros, exp.presupuestoTotal);
+      : parseBudgetNumber(exp.presupuestoTotal) ? exp.presupuestoTotal : formatSuministrosBudgetSum(cardSuministros, exp.presupuestoTotal, getServiciosSofein(exp));
     const budgetNum = parseBudgetNumber(presupuestoVal);
     const budgetRange = budgetNum < 200000 ? "low" : budgetNum <= 500000 ? "mid" : "high";
 
@@ -4292,7 +4292,8 @@
     return Array.from(document.querySelectorAll("#suministrosContainer .suministro-item")).map((r, i) => ({
       n: i + 1,
       producto: productoLabel(readRowProducto(r)),
-      unidades: (r.querySelector('[name^="suministro_unidades"]')?.value || "").trim(),
+      // Con la unidad ya puesta: si se añadiera al salir del campo, el resumen crecería y movería el botón bajo el dedo
+      unidades: cantidadTexto(r.querySelector('[name^="suministro_unidades"]')?.value || "", r.querySelector("[data-sum-tipo]")?.value),
       fecha: r.querySelector('[name^="suministro_fecha"]')?.value || "",
       proveedor: r.querySelector("[data-sum-proveedor]")?.value || ""
     }));
@@ -4639,7 +4640,7 @@
           <button class="suministro-add-btn" type="button" id="addSuministroRowBtn">
             ${icon("plus", 14)} Añadir otro suministro al ${directo ? "expediente" : "estudio"}
           </button>
-          ${directo ? renderServiciosEditorHTML() : ""}
+          ${directo ? renderServiciosEditorHTML([], { proveedores: [], visible: "SOFEIN, el cliente y, en no convencional, el proveedor que lo cobre" }) : ""}
         </section>
 
         <!-- Bloque 3: Notas y adjuntos -->
@@ -4766,6 +4767,8 @@
       precioTotal: total,
       fechaEntregaIso: fecha.toISOString().slice(0, 10),
       condicionesPago: getProveedorCondiciones(prv, sum).condicionesPago,
+      // En no convencional el proveedor puede cotizar servicios además del suministro
+      servicios: idx % 4 === 1 && !isConvencional(EXPEDIENTES.find(e => e.id === sum.expId)) ? [{ nombre: "Transporte a obra", precio: Math.max(300, Math.round(total * 0.02 / 50) * 50) }] : [],
       validezDias: [45, 60, 45, 90][idx % 4],
       conformidades: conf.slice(0, Math.max(1, conf.length - (idx % 2))),
       estado: "enviada",
@@ -4788,36 +4791,59 @@
   const sumaPrecios = list => Math.round(list.reduce((t, x) => t + (Number(x.precio) || 0), 0) * 100) / 100;
 
   /* Servicios adicionales: conceptos con precio que no son suministros y no llevan cotización de proveedor.
-     En convencional van en la oferta; en un expediente creado desde cero, en exp.servicios. */
+     - Convencional: van en la oferta de SOFEIN.
+     - No convencional: los cobra el proveedor, que los pone en su cotización (q.servicios) y pasan a su contrato
+       (sum.servicios). SOFEIN puede añadir los que cobre él (exp.servicios), fuera de ese contrato.
+     - Expediente desde cero: exp.servicios. En no convencional, cada uno dice quién lo cobra (`cobra`). */
   const SERVICIO_TRATAMIENTO = "Tratamiento de la madera"; // servicio, no suministro (Guillermo, 23 dic)
   const SERVICIOS_SUGERIDOS = ["Transporte a obra", "Logística", SERVICIO_TRATAMIENTO, "Descarga y acopio en obra", "Almacenaje", "Inspección en fábrica"];
   const renderServiciosDatalist = id => `<datalist id="${id}">${SERVICIOS_SUGERIDOS.map(x => `<option value="${x}"></option>`).join("")}</datalist>`;
 
-  // Los que ven SOFEIN y el cliente en la ficha del expediente. El proveedor y el destinatario, no
-  function getExpServicios(exp, role = activeRole) {
-    if (role !== "admin" && role !== "cliente") return [];
-    if (exp.origen === "directo") return exp.servicios || [];
-    const of = isConvencional(exp) ? getConvOferta(exp) : null;
-    return of && of.estado === "aceptada" ? of.servicios : [];
+  const getQuoteTotal = q => sumaPrecios([{ precio: q.precioTotal }, ...(q.servicios || [])]);
+  // Como parseBudgetNumber, pero conserva los céntimos
+  const parseEuros = txt => Number((String(txt || "").match(/\d[\d.]*(,\d{1,2})?/) || ["0"])[0].replace(/\./g, "").replace(",", ".")) || 0;
+  // Los que cobra SOFEIN en un estudio no convencional se enseñan (y suman) una sola vez: en su primer expediente
+  const getServiciosSofein = view => (view.origen !== "directo" && !isConvencional(view) && (view._xpNum || 1) === 1 ? view.servicios || [] : []);
+
+  // Los que ve cada perfil en la ficha. El proveedor, solo los que cobra él; el destinatario, ninguno
+  function getExpServicios(view, role = activeRole) {
+    if (role === "destinatario") return [];
+    const isPrv = role === "proveedor";
+    if (view.origen === "directo") {
+      const list = view.servicios || [];
+      return isPrv ? list.filter(x => isSuministroOfActiveProveedor({ proveedor: x.cobra })) : list;
+    }
+    if (isConvencional(view)) {
+      const of = isPrv ? null : getConvOferta(view);
+      return of && of.estado === "aceptada" ? of.servicios : [];
+    }
+    const delPrv = (view._pageSums || []).filter(s => !isPrv || isSuministroOfActiveProveedor(s)).flatMap(s => s.servicios || []);
+    return isPrv ? delPrv : [...delPrv, ...getServiciosSofein(view)];
   }
   // Presupuesto de un expediente creado desde cero: suministros + servicios
   function recalcPresupuestoDirecto(exp) {
-    const sums = SUMINISTROS.filter(s => s.expId === exp.id).map(s => ({ precio: parseBudgetNumber(s.presupuesto) }));
+    const sums = SUMINISTROS.filter(s => s.expId === exp.id).map(s => ({ precio: parseEuros(s.presupuesto) }));
     const total = sumaPrecios([...sums, ...(exp.servicios || [])]);
     if (total) exp.presupuestoTotal = formatEuro(total);
   }
 
-  // Editor de servicios (crear expediente y ventana de edición)
-  const renderServicioRowHTML = (x = { nombre: "", precio: "" }) => `
-    <div class="conv-service-row" data-servicio-row>
+  // Editor de servicios (crear expediente, ventana de edición y cotización del proveedor).
+  // proveedores: con lista, cada fila lleva «quién lo cobra» (expediente desde cero, no convencional)
+  const renderCobraOptions = (proveedores, cobra) => [
+    ...(proveedores.length ? proveedores : [""]).map(p => `<option value="${escHTML(p)}" ${p === cobra ? "selected" : ""}>Lo cobra ${escHTML(p || "el proveedor")}</option>`),
+    `<option value="${SOFEIN_PARTE.nombre}" ${cobra === SOFEIN_PARTE.nombre ? "selected" : ""}>Lo cobra ${SOFEIN_PARTE.nombre}</option>`
+  ].join("");
+  const renderServicioRowHTML = (x = { nombre: "", precio: "" }, proveedores = null) => `
+    <div class="conv-service-row ${proveedores ? "has-cobra" : ""}" data-servicio-row>
       <input class="create-exp-input" data-conv-serv-name data-servicio-nombre list="serviciosList" maxlength="120" value="${escHTML(x.nombre)}" placeholder="Ej: Transporte a obra" aria-label="Servicio" />
+      ${proveedores ? `<select class="create-exp-select" data-servicio-cobra aria-label="Quién cobra el servicio">${renderCobraOptions(proveedores, x.cobra)}</select>` : ""}
       <input type="number" class="create-exp-input" data-servicio-precio min="0.01" step="0.01" inputmode="decimal" value="${x.precio}" placeholder="Precio (€)" aria-label="Precio del servicio" />
       <button class="admin-quiet-button" type="button" data-servicio-del aria-label="Quitar servicio">${icon("x", 13)}</button>
     </div>`;
-  const renderServiciosEditorHTML = (list = []) => `
-    <div class="conv-services" data-servicios-editor>
-      <div class="conv-line-head"><strong>Servicios adicionales</strong><small>Transporte, logística, tratamiento de la madera u otros que no son suministros. ${renderVisibilityHint("SOFEIN y el cliente")}</small></div>
-      <div class="servicios-rows" data-servicios-rows>${list.map(renderServicioRowHTML).join("")}</div>
+  const renderServiciosEditorHTML = (list = [], { proveedores = null, texto = "Transporte, logística, tratamiento de la madera u otros que no son suministros.", visible = "SOFEIN y el cliente" } = {}) => `
+    <div class="conv-services" data-servicios-editor ${proveedores ? `data-cobra="${escHTML(JSON.stringify(proveedores))}"` : ""}>
+      <div class="conv-line-head"><strong>Servicios adicionales</strong><small>${texto} ${renderVisibilityHint(visible)}</small></div>
+      <div class="servicios-rows" data-servicios-rows>${list.map(x => renderServicioRowHTML(x, proveedores)).join("")}</div>
       ${renderServiciosDatalist("serviciosList")}
       <div class="conv-service-actions"><button class="admin-quiet-button" type="button" data-servicio-add>${icon("plus", 13)} Añadir servicio</button></div>
     </div>`;
@@ -4825,10 +4851,31 @@
     if (!box) return;
     const rows = box.querySelector("[data-servicios-rows]");
     box.querySelector("[data-servicio-add]").addEventListener("click", () => {
-      rows.insertAdjacentHTML("beforeend", renderServicioRowHTML());
+      rows.insertAdjacentHTML("beforeend", renderServicioRowHTML(undefined, box.dataset.cobra ? JSON.parse(box.dataset.cobra) : null));
       rows.lastElementChild.querySelector("[data-servicio-nombre]").focus();
     });
-    rows.addEventListener("click", e => e.target.closest("[data-servicio-del]")?.closest("[data-servicio-row]").remove());
+    rows.addEventListener("click", e => {
+      const del = e.target.closest("[data-servicio-del]");
+      if (!del) return;
+      del.closest("[data-servicio-row]").remove();
+      box.dispatchEvent(new Event("input", { bubbles: true })); // recalcula los totales que dependen de la lista
+    });
+  }
+  // Crear expediente: los que pueden cobrar son los proveedores elegidos en los suministros. En convencional, solo SOFEIN
+  function bindServiciosCobra(form) {
+    const box = form?.querySelector("[data-servicios-editor][data-cobra]");
+    if (!box) return;
+    const sync = () => {
+      const prvs = [...new Set(Array.from(form.querySelectorAll("[data-sum-proveedor]")).map(x => x.value).filter(Boolean))];
+      box.dataset.cobra = JSON.stringify(prvs);
+      box.classList.toggle("is-conv", form.elements.proceso.value === "convencional");
+      box.querySelectorAll("[data-servicio-cobra]").forEach(sel => { sel.innerHTML = renderCobraOptions(prvs, sel.value); });
+    };
+    form.addEventListener("change", e => { if (e.target.matches('[data-sum-proveedor], [name="proceso"]')) sync(); });
+    // Quitar un suministro o rellenar desde documento no lanza «change»
+    form.addEventListener("submit", sync, true);
+    box.addEventListener("focusin", e => { if (e.target.matches("[data-servicio-cobra]")) sync(); });
+    sync();
   }
   // Devuelve null (y avisa) si a una fila le falta el nombre o el precio; las vacías no cuentan
   function readServiciosEditor(box) {
@@ -4844,13 +4891,27 @@
       (mal.n ? mal.precio : mal.nombre).focus();
       return null;
     }
-    return rows.map(x => ({ nombre: x.n, precio: x.p }));
+    return rows.map(x => {
+      const cobra = box.classList.contains("is-conv") ? "" : x.r.querySelector("[data-servicio-cobra]")?.value;
+      return { nombre: x.n, precio: x.p, ...(cobra ? { cobra } : {}) };
+    });
   }
-  const renderServiciosReadHTML = list => list.map(x => `<div class="conv-service-read"><span>${escHTML(x.nombre)}</span><strong>${formatEuro(x.precio)}</strong></div>`).join("");
+  // Precio de una cotización: con servicios, se separa el suministro de lo demás
+  const renderQuoteTotalItems = q => (q.servicios || []).length ? `
+    <div class="selector-info-item"><span>Precio del suministro</span><strong>${formatEuro(q.precioTotal)}</strong></div>
+    <div class="selector-info-item"><span>Total con servicios</span><strong>${formatEuro(getQuoteTotal(q))}</strong></div>
+    <div class="selector-info-item is-wide"><span>Servicios adicionales</span><div class="servicios-read">${renderServiciosReadHTML(q.servicios)}</div></div>`
+    : `<div class="selector-info-item"><span>Precio total</span><strong>${formatEuro(q.precioTotal)}</strong></div>`;
+  const renderServiciosReadHTML = list => list.map(x => `<div class="conv-service-read"><span>${escHTML(x.nombre)}${x.cobra ? ` <small>· lo cobra ${escHTML(x.cobra)}</small>` : ""}</span><strong>${formatEuro(x.precio)}</strong></div>`).join("");
 
   function openServiciosModal(exp) {
     const modalWrap = document.getElementById("modalContainer");
     if (!modalWrap) return;
+    const directo = exp.origen === "directo";
+    const enEstudio = !directo && !SUMINISTROS.some(s => s.expId === exp.id && sumPageOf(s, exp) === "expediente");
+    const editorOpts = directo
+      ? { proveedores: isConvencional(exp) ? null : [...new Set(SUMINISTROS.filter(s => s.expId === exp.id).map(s => s.proveedor))], visible: isConvencional(exp) ? "SOFEIN y el cliente" : "SOFEIN, el cliente y el proveedor que lo cobre" }
+      : { texto: "Solo los que cobra SOFEIN al cliente. Los del proveedor van en su cotización." };
     modalWrap.innerHTML = `
       <div class="procurement-modal-backdrop" id="serviciosBackdrop">
         <div class="procurement-modal" style="width:min(640px,100%)">
@@ -4858,7 +4919,7 @@
             <div><h3>Servicios adicionales de ${exp.id}</h3></div>
             <button type="button" data-servicios-close aria-label="Cerrar">×</button>
           </div>
-          <div class="procurement-modal-body">${renderServiciosEditorHTML(exp.servicios || [])}</div>
+          <div class="procurement-modal-body">${renderServiciosEditorHTML(exp.servicios || [], editorOpts)}</div>
           <div class="procurement-modal-footer">
             <button class="admin-quiet-button" type="button" data-servicios-close>Cancelar</button>
             <button class="admin-primary-button" type="button" id="saveServiciosBtn">${icon("check", 14)} Guardar servicios</button>
@@ -4871,17 +4932,28 @@
     bindServiciosEditor(editor);
     back.addEventListener("click", e => { if (e.target === back || e.target.closest("[data-servicios-close]")) close(); });
     document.getElementById("saveServiciosBtn").addEventListener("click", () => {
-      const list = readServiciosEditor(editor);
-      if (!list) return;
-      if (JSON.stringify(list) === JSON.stringify(exp.servicios || [])) { close(); return; }
+      const leidos = readServiciosEditor(editor);
+      if (!leidos) return;
+      const antes = exp.servicios || [];
+      const list = directo ? leidos : leidos.map(x => ({ ...x, cobra: SOFEIN_PARTE.nombre }));
+      if (JSON.stringify(list) === JSON.stringify(antes)) { close(); return; }
       exp.servicios = list;
-      recalcPresupuestoDirecto(exp);
-      const detalle = list.length ? list.map(x => `${x.nombre}: ${formatEuro(x.precio)}`).join(" · ") : "Sin servicios adicionales";
+      if (directo) recalcPresupuestoDirecto(exp);
+      else if (parseEuros(exp.presupuestoTotal)) exp.presupuestoTotal = formatEuro(Math.round((parseEuros(exp.presupuestoTotal) + sumaPrecios(list) - sumaPrecios(antes)) * 100) / 100);
+      const resumen = l => l.map(x => `${x.nombre}: ${formatEuro(x.precio)}`).join(" · ") || "Sin servicios adicionales";
+      const detalle = resumen(list);
       addExpedienteCambioLog(exp, { tipo: "Servicios", suministro: "General", titulo: "SOFEIN actualiza los servicios adicionales", detalle, soloAdmin: true });
       pushAutoNotice({
         exp, roles: ["cliente"], categoria: "Servicios",
         titulo: `SOFEIN ha actualizado los servicios adicionales de ${exp.id}`,
-        descripcion: `${detalle}. Presupuesto: ${exp.presupuestoTotal}.`,
+        descripcion: `${detalle}.${directo ? ` Presupuesto: ${exp.presupuestoTotal}.` : " Los cobra SOFEIN."}`,
+        accion: enEstudio ? "Ver estudio" : "Ver expediente", ruta: enEstudio ? `estudios/${exp.id}` : null
+      });
+      const delPrv = l => l.filter(x => isSuministroOfActiveProveedor({ proveedor: x.cobra }));
+      if (JSON.stringify(delPrv(list)) !== JSON.stringify(delPrv(antes))) pushAutoNotice({
+        exp, roles: ["proveedor"], categoria: "Servicios",
+        titulo: `SOFEIN ha actualizado los servicios que cobras en ${exp.id}`,
+        descripcion: `${resumen(delPrv(list))}.`,
         accion: "Ver expediente"
       });
       close();
@@ -4953,6 +5025,7 @@
         || { id: "EXTERNO", nombre: sum.proveedor || "Por determinar", cif: "—", sede: "—", conformidades: [] }; // contratado con alguien que no está en el directorio
       const q = buildDemoQuote(winner, sum, 0);
       q.precioTotal = parseBudgetNumber(sum.presupuesto) || q.precioTotal;
+      q.servicios = [];
       q.precioUnitario = Math.round((q.precioTotal / getSumUnidadesNum(sum)) * 100) / 100;
       q.estado = "enviada";
       m.proveedoresPreseleccionadosPorAdmin = [...new Set([winner.id, ...m.proveedoresPreseleccionadosPorAdmin])];
@@ -5072,7 +5145,7 @@
     const cliParte = { nombre: exp.cliente, cif: cli ? cli.cif : "" };
     const prvParte = { nombre: winner ? winner.nombre : prvName, cif: winner ? winner.cif : "" };
     if (!conv) {
-      return [{ ...base, id: "suministro", titulo: "Contrato de suministro", codigo: codeBase, firmantes: ["cliente", "proveedor"], partes: { cliente: cliParte, proveedor: prvParte }, acuerdo: acuerdo(coste) }];
+      return [{ ...base, id: "suministro", titulo: "Contrato de suministro", codigo: codeBase, firmantes: ["cliente", "proveedor"], partes: { cliente: cliParte, proveedor: prvParte }, acuerdo: { ...acuerdo(coste), precioSuministro: coste, servicios: (q && q.servicios) || [], precioTotal: q ? getQuoteTotal({ ...q, precioTotal: coste }) : coste } }];
     }
     return [
       { ...base, id: "comercial", titulo: "Contrato comercial", codigo: `${codeBase}-C`, firmantes: ["cliente", "sofein"], partes: { cliente: cliParte, sofein: SOFEIN_PARTE }, acuerdo: { ...acuerdo(venta), precioSuministro: venta, servicios, precioTotal: sumaPrecios([{ precio: venta }, ...servicios]) }, firmas: {} },
@@ -5957,7 +6030,7 @@
               ${hasOffer ? `
                 <div class="selector-info-grid">
                   <div class="selector-info-item"><span>Precio unitario</span><strong>${formatEuroUnit(q.precioUnitario)}</strong></div>
-                  <div class="selector-info-item"><span>Precio total</span><strong>${formatEuro(q.precioTotal)}</strong></div>
+                  ${renderQuoteTotalItems(q)}
                   <div class="selector-info-item"><span>Plazo de entrega</span><strong>${formatIsoDateEs(q.fechaEntregaIso)}${diff ? ` <span class="dossier-chip ${diff.cls}" style="font-size:0.66rem">${diff.text}</span>` : ""}</strong></div>
                   <div class="selector-info-item"><span>Condiciones de pago</span><strong>${escHTML(q.condicionesPago)}</strong></div>
                   <div class="selector-info-item"><span>Validez de la oferta</span><strong>${q.validezDias} días naturales</strong></div>
@@ -6006,6 +6079,11 @@
                   `).join("")}
                 </div>
               </div>
+              ${isConvencional(exp) || isClosed ? "" : `
+              <div class="quote-services">
+                ${renderServiciosEditorHTML(q?.servicios || [], { texto: "Añade aparte lo que cobres además del suministro: transporte, logística, tratamiento de la madera…", visible: "SOFEIN y el cliente, en la comparativa" })}
+                <p class="quote-services-total" id="quoteServicesTotal" aria-live="polite"></p>
+              </div>`}
               <label class="create-exp-label" style="margin-bottom:16px">
                 <span>Anotaciones / Condicionantes ${renderVisibilityHint("SOFEIN y el cliente, en la comparativa")}</span>
                 <small class="selector-note-hint">¿Algún comentario, condicionante o compromiso adicional que quieras indicar en tu oferta?</small>
@@ -6190,7 +6268,7 @@
                   ${estado !== "pendiente" ? `
                     <div class="selector-info-grid">
                       <div class="selector-info-item"><span>Precio unitario</span><strong>${formatEuroUnit(q.precioUnitario)}</strong></div>
-                      <div class="selector-info-item"><span>Precio total</span><strong>${formatEuro(q.precioTotal)}</strong></div>
+                      ${renderQuoteTotalItems(q)}
                       <div class="selector-info-item"><span>Plazo de entrega</span><strong>${formatIsoDateEs(q.fechaEntregaIso)}${diff ? ` <span class="dossier-chip ${diff.cls}" style="font-size:0.66rem">${diff.text}</span>` : ""}</strong></div>
                       <div class="selector-info-item"><span>Condiciones de pago</span><strong>${escHTML(q.condicionesPago)}</strong></div>
                       <div class="selector-info-item"><span>Validez de la oferta</span><strong class="${q.validezDias < QUOTE_MIN_VALIDEZ_DIAS ? "is-warning-text" : ""}">${q.validezDias} días naturales</strong></div>
@@ -6262,7 +6340,10 @@
               ${row("Sede", q => escHTML(q.sede))}
               ${row("CIF", q => q.cif)}
               ${row("Precio unitario", q => `<strong>${formatEuroUnit(q.precioUnitario)}</strong>`)}
-              ${row("Precio total", q => `<strong class="selector-quote-price">${formatEuro(q.precioTotal)}</strong>`)}
+              ${quotes.some(q => (q.servicios || []).length) ? `
+                ${row("Precio del suministro", q => `<strong>${formatEuro(q.precioTotal)}</strong>`)}
+                ${row("Servicios adicionales", q => (q.servicios || []).length ? `<div class="servicios-read">${renderServiciosReadHTML(q.servicios)}</div>` : `<span class="selector-note-empty">Ninguno</span>`)}` : ""}
+              ${row("Precio total", q => `<strong class="selector-quote-price">${formatEuro(getQuoteTotal(q))}</strong>`)}
               ${row("Plazo de entrega", q => { const d = getQuoteDeliveryDiff(q, sum); return `${formatIsoDateEs(q.fechaEntregaIso)}${d ? `<br><span class="dossier-chip ${d.cls}" style="font-size:0.66rem">${d.text}</span>` : ""}`; })}
               ${row("Condiciones de pago", q => escHTML(q.condicionesPago))}
               ${row("Validez de la oferta", q => `<span class="${q.validezDias < QUOTE_MIN_VALIDEZ_DIAS ? "is-warning-text" : ""}">${q.validezDias} días naturales</span>`)}
@@ -6336,7 +6417,7 @@
           <h2>Proveedor adjudicatario: ${escHTML(matching.proveedorAdjudicado || sum?.proveedor || "—")}</h2>
           ${q ? `
             <div class="selector-info-grid">
-              <div class="selector-info-item"><span>Precio total</span><strong>${formatEuro(q.precioTotal)}</strong></div>
+              ${renderQuoteTotalItems(q)}
               <div class="selector-info-item"><span>Plazo de entrega</span><strong>${formatIsoDateEs(q.fechaEntregaIso)}</strong></div>
               <div class="selector-info-item"><span>Condiciones de pago</span><strong>${escHTML(q.condicionesPago)}</strong></div>
               <div class="selector-info-item is-wide"><span>Requisitos contractuales exigidos</span>${renderConformidadTags(matching.requisitosExigidosCliente)}</div>
@@ -6496,12 +6577,13 @@
     return all;
   }
 
-  function formatSuministrosBudgetSum(suministrosList, fallbackText = "0 €") {
+  // servicios: los que se suman aparte porque no están en el precio de ningún suministro
+  function formatSuministrosBudgetSum(suministrosList, fallbackText = "0 €", servicios = []) {
     if (!suministrosList || !suministrosList.length) return fallbackText;
     // Convencional: el proveedor ve su coste, no el precio de SOFEIN al cliente
-    const total = suministrosList.reduce((acc, s) => acc + parseBudgetNumber((activeRole === "proveedor" && s.costeProveedor) || s.presupuesto || "0"), 0);
+    const total = suministrosList.reduce((acc, s) => acc + parseEuros((activeRole === "proveedor" && s.costeProveedor) || s.presupuesto || "0"), 0);
     if (!total) return fallbackText;
-    return fmtNumEs(total) + " €";
+    return formatEuro(sumaPrecios([{ precio: total }, ...servicios]));
   }
 
   function getNoticePhaseIdx(n) {
@@ -7224,7 +7306,7 @@
     const summaryBudgetVal = isDestinatario
       ? "[Reservado]"
       : isRoleProveedor
-        ? formatSuministrosBudgetSum(expSuministros, exp.presupuestoTotal)
+        ? formatSuministrosBudgetSum(expSuministros, exp.presupuestoTotal, exp.origen === "directo" ? getExpServicios(exp) : [])
         : v.presupuesto;
 
     const summaryNextDeliveryDate = (isRoleProveedor && currentSum && currentSum.fechaEntrega)
@@ -8152,17 +8234,22 @@
             </div>
           </div>
           ${(() => {
-            if (isStudyPage) return "";
-            const servicios = getExpServicios(exp);
-            const editable = isRoleAdmin && exp.origen === "directo" && !expView.cerrado && !expView.finalizado;
+            const conv = isConvencional(exp);
+            if (isStudyPage && conv) return "";
+            const directo = exp.origen === "directo";
+            const servicios = getExpServicios(expView);
+            const editable = isRoleAdmin && (directo || (!conv && (expView._xpNum || 1) === 1)) && !expView.cerrado && !expView.finalizado;
             if (!servicios.length && !editable) return "";
+            const propios = (exp.servicios || []).length;
+            const nota = editable && !directo ? "Los del proveedor van en su cotización. Añade aquí solo los que cobre SOFEIN." : servicios.length && !isStudyPage ? "Incluidos en el presupuesto." : "";
             return `
               <div class="dossier-exp-notes dossier-servicios">
                 <div class="dossier-servicios-head">
-                  <span class="exp-v2-label">${icon("truck", 12)} Servicios adicionales ${isRoleAdmin ? renderVisibilityHint("SOFEIN y el cliente") : ""}</span>
-                  ${editable ? `<button type="button" class="admin-quiet-button" data-edit-servicios="${exp.id}">${icon(servicios.length ? "edit" : "plus", 12)} ${servicios.length ? "Editar" : "Añadir servicio"}</button>` : ""}
+                  <span class="exp-v2-label">${icon("truck", 12)} Servicios adicionales ${isRoleAdmin ? renderVisibilityHint(conv ? "SOFEIN y el cliente" : "SOFEIN, el cliente y el proveedor que lo cobre") : ""}</span>
+                  ${editable ? `<button type="button" class="admin-quiet-button" data-edit-servicios="${exp.id}">${icon(propios ? "edit" : "plus", 12)} ${propios ? "Editar" : "Añadir servicio"}</button>` : ""}
                 </div>
-                ${servicios.length ? `<div class="servicios-read">${renderServiciosReadHTML(servicios)}</div><small>Incluidos en el presupuesto.</small>` : ""}
+                ${servicios.length ? `<div class="servicios-read">${renderServiciosReadHTML(servicios)}</div>` : ""}
+                ${nota ? `<small>${nota}</small>` : ""}
               </div>`;
           })()}
           ${getExpNotas(exp, activeRole).map(n => `
@@ -12631,6 +12718,7 @@
       bindCreateSuministros(createSumsWrap);
       bindCreateNotas(document.getElementById("createExpedienteFullForm"));
       bindServiciosEditor(createSumsWrap.closest("form").querySelector("[data-servicios-editor]"));
+      bindServiciosCobra(createSumsWrap.closest("form"));
       syncCreateExpSummary();
     }
 
@@ -14147,6 +14235,20 @@
         totalInput.value = unit > 0 ? formatEuro(unit * Number(totalInput.dataset.units || 1)) : "";
       };
       unitInput.addEventListener("input", syncTotal);
+      // Total con servicios, a medida que el proveedor los escribe
+      const quoteForm = document.getElementById("providerQuoteForm");
+      const servBox = quoteForm?.querySelector("[data-servicios-editor]");
+      const servTotal = document.getElementById("quoteServicesTotal");
+      if (servBox && servTotal) {
+        bindServiciosEditor(servBox);
+        const syncServ = () => {
+          const servicios = Array.from(servBox.querySelectorAll("[data-servicio-precio]")).map(i => ({ precio: parseFloat(i.value) || 0 }));
+          const suministro = (parseFloat(unitInput.value) || 0) * Number(totalInput.dataset.units || 1);
+          servTotal.textContent = sumaPrecios(servicios) > 0 ? `Total con servicios: ${formatEuro(sumaPrecios([{ precio: suministro }, ...servicios]))}` : "";
+        };
+        quoteForm.addEventListener("input", syncServ);
+        syncServ();
+      }
     }
 
     // 3. El proveedor envía o actualiza su oferta
@@ -14163,6 +14265,8 @@
         showToast(`⚠️ La validez mínima de la oferta es de ${QUOTE_MIN_VALIDEZ_DIAS} días naturales`);
         return;
       }
+      const servicios = readServiciosEditor(form.querySelector("[data-servicios-editor]"));
+      if (!servicios) return;
       const units = getSumUnidadesNum(c.sum);
       const isUpdate = getQuoteEstado(m, SELECTOR_MY_PROVIDER_ID) === "enviada";
       const now = new Date();
@@ -14175,6 +14279,7 @@
         sede: prv.sede,
         precioUnitario: Math.round(unit * 100) / 100,
         precioTotal: Math.round(unit * units * 100) / 100,
+        servicios,
         fechaEntregaIso: document.getElementById("quoteDeliveryDate")?.value || c.sum?.fechaEntregaIso || "",
         condicionesPago: document.getElementById("quotePaymentCond")?.value || prv.condicionesPago,
         validezDias: validez,
@@ -14188,16 +14293,16 @@
       if (mj && mj.estado === "enviada") {
         mj.estado = "respondida";
         q.validacion = prevQuote.validacion === "validada" ? "validada" : prevQuote.validacion;
-        pushAutoNotice({ exp: c.exp, sumId: c.sum?.id || null, roles: ["cliente"], categoria: "Cotización", tagClass: "complete", titulo: `${prv.nombre} ha mejorado su oferta (${c.sumLabel})`, descripcion: `${formatEuro(q.precioTotal)} · entrega ${formatIsoDateEs(q.fechaEntregaIso)}. Revísala en la comparativa.`, accion: "Ver comparativa", ruta: c.ruta });
+        pushAutoNotice({ exp: c.exp, sumId: c.sum?.id || null, roles: ["cliente"], categoria: "Cotización", tagClass: "complete", titulo: `${prv.nombre} ha mejorado su oferta (${c.sumLabel})`, descripcion: `${formatEuro(getQuoteTotal(q))} · entrega ${formatIsoDateEs(q.fechaEntregaIso)}. Revísala en la comparativa.`, accion: "Ver comparativa", ruta: c.ruta });
       }
       pushAutoNotice({
         exp: c.exp, sumId: c.sum?.id || null, roles: ["admin"],
         categoria: "Cotización",
         titulo: `${prv.nombre} ha ${isUpdate ? "actualizado" : "enviado"} su cotización (${c.sumLabel})`,
-        descripcion: `${formatEuro(q.precioTotal)} · entrega ${formatIsoDateEs(q.fechaEntregaIso)}. Valídala para que el cliente pueda compararla.`,
+        descripcion: `${formatEuro(getQuoteTotal(q))} · entrega ${formatIsoDateEs(q.fechaEntregaIso)}. Valídala para que el cliente pueda compararla.`,
         accion: "Validar cotización", ruta: c.ruta
       });
-      selLog(c, `${prv.nombre} ${isUpdate ? "actualiza" : "envía"} su cotización: ${formatEuro(q.precioTotal)}`, `Entrega ${formatIsoDateEs(q.fechaEntregaIso)} · ${q.condicionesPago} · validez ${q.validezDias} días`);
+      selLog(c, `${prv.nombre} ${isUpdate ? "actualiza" : "envía"} su cotización: ${formatEuro(getQuoteTotal(q))}`, `Entrega ${formatIsoDateEs(q.fechaEntregaIso)} · ${q.condicionesPago} · validez ${q.validezDias} días`);
       showToast(`✓ Cotización ${isUpdate ? "actualizada" : "enviada"} a SOFEIN.`);
       renderApp();
     });
@@ -14405,7 +14510,8 @@
         c.sum.faseActual = Math.max(c.sum.faseActual ?? 0, CONTRACT_PHASE);
         c.sum.faseNombre = `${PHASES[CONTRACT_PHASE].num}. ${PHASES[CONTRACT_PHASE].name}`;
         if (q) {
-          c.sum.presupuesto = formatEuro(q.precioTotal);
+          c.sum.presupuesto = formatEuro(getQuoteTotal(q));
+          c.sum.servicios = (q.servicios || []).map(x => ({ ...x, cobra: q.nombre }));
           if (q.fechaEntregaIso) {
             c.sum.fechaEntregaIso = q.fechaEntregaIso;
             c.sum.fechaEntrega = formatIsoDateEs(q.fechaEntregaIso);
@@ -14436,7 +14542,7 @@
         descripcion: "El suministro pasa a la fase Contrato.",
         accion: "Ver estudio", tab: "deliverables"
       });
-      selLog(c, `SOFEIN valida la adjudicación de ${c.sumLabel} a ${m.proveedorAdjudicado}`, q ? `${formatEuro(q.precioTotal)} · entrega ${formatIsoDateEs(q.fechaEntregaIso)}` : "");
+      selLog(c, `SOFEIN valida la adjudicación de ${c.sumLabel} a ${m.proveedorAdjudicado}`, q ? `${formatEuro(getQuoteTotal(q))} · entrega ${formatIsoDateEs(q.fechaEntregaIso)}` : "");
       showToast(`✓ Adjudicación validada. ${c.sumLabel} pasa a la fase Contrato.`);
       location.hash = `#admin/estudios/${c.exp.id}?sumId=${c.sum ? c.sum.id : ""}`;
     });
@@ -16597,6 +16703,7 @@
     if (!antes || antes === ahora) return;
     [...EXPEDIENTES, ...SUMINISTROS].forEach(r => { if (r[kind] === antes) r[kind] = ahora; });
     if (kind !== "proveedor") return;
+    EXPEDIENTES.forEach(e => (e.servicios || []).forEach(x => { if (x.cobra === antes) x.cobra = ahora; }));
     EXPEDIENTES.forEach(e => (e.ofertaSofein?.versiones || []).forEach(v => v.lineas.forEach(l => { if (l.proveedorNombre === antes) l.proveedorNombre = ahora; })));
     SUMINISTROS.forEach(s => {
       const m = s.matching;
@@ -16604,6 +16711,7 @@
       if (m.proveedorAdjudicado === antes) m.proveedorAdjudicado = ahora;
       if (m.ofertaSofein && m.ofertaSofein.proveedorNombre === antes) m.ofertaSofein.proveedorNombre = ahora;
       Object.values(m.cotizaciones || {}).forEach(q => { if (q.nombre === antes) q.nombre = ahora; });
+      (s.servicios || []).forEach(x => { if (x.cobra === antes) x.cobra = ahora; });
     });
   }
 

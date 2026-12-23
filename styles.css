@@ -10762,9 +10762,17 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .servicios-rows:empty { display: none; }
 .dossier-servicios { display: grid; gap: 8px; }
 .dossier-servicios small { font-size: 0.74rem; color: var(--entity-muted); }
+.dossier-servicios-head .exp-v2-label { min-width: 0; flex-wrap: wrap; row-gap: 4px; white-space: normal; }
+.dossier-servicios-head .exp-v2-label > * { white-space: normal; }
 .dossier-servicios-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .conv-service-read span { min-width: 0; overflow-wrap: anywhere; }
 .conv-service-read strong { white-space: nowrap; }
+.conv-service-row.has-cobra { grid-template-columns: minmax(0, 1fr) minmax(0, 240px) 140px auto; }
+.conv-services.is-conv .conv-service-row { grid-template-columns: minmax(0, 1fr) 160px auto; }
+.conv-services.is-conv [data-servicio-cobra] { display: none; }
+.quote-services { margin-bottom: 16px; }
+.quote-services-total { margin: 8px 0 0; font-size: 0.84rem; font-weight: 700; color: var(--entity-text); }
+.quote-services-total:empty { display: none; }
 .conv-service-read { display: flex; justify-content: space-between; gap: 12px; font-size: 0.82rem; color: var(--entity-text); }
 .conv-offer-price small { font-size: 0.74rem; color: var(--entity-muted); }
 .conv-total-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--entity-line); font-size: 0.82rem; color: var(--entity-muted); }
@@ -10788,8 +10796,8 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .sug-invite p { margin: 4px 0 0; font-size: 0.8rem; line-height: 1.45; color: var(--entity-muted); }
 .sug-invite-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 760px) {
-  .conv-service-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .conv-service-row [data-conv-serv-name] { grid-column: 1 / -1; }
+  .conv-service-row, .conv-service-row.has-cobra, .conv-services.is-conv .conv-service-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .conv-service-row [data-conv-serv-name], .conv-service-row [data-servicio-cobra] { grid-column: 1 / -1; }
   .conv-line-price .create-exp-label { width: 100%; }
   .conv-total-row small { margin-left: 0; }
   .sug-invite { right: 16px; bottom: 16px; }
