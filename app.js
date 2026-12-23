@@ -1107,6 +1107,8 @@
       homologado: true,
       homologaciones: ["Adif NAV-2026", "AENOR EN 13230", "Certificado CE"],
       conformidades: ["ISO 9001", "ISO 14001", "AENOR EN 13230", "Adif NAV-2026"],
+      suministrosCondiciones: { clips: { leadTime: "35 días", condicionesPago: "60 días confirmada", conformidades: ["EN 13481"] } },
+      notasInternas: "Muy fiables en plazo. Para volúmenes grandes, pedir el calendario de fabricación por semanas.",
       leadTimeMedio: "42 días",
       precioEstimado: "32 - 35 €/ud",
       condicionesPago: "60 días confirmada",
@@ -1927,7 +1929,7 @@
             case "sede": return esc(p.sede);
             case "suministros": return esc(getGenericSuministrosList(p.suministros || [p.materiales]).join(", "));
             case "activos": return esc(getProveedorActiveExpedientes(p.nombre).map(e => e.id).join(", "));
-            case "conformidades": return esc((p.conformidades || p.homologaciones || []).join(", "));
+            case "conformidades": return esc(getAllConformidades(p).join(", "));
             case "contacto": return esc([p.email || p.contacto, ...getTelefonos(p)].filter(Boolean).join(" | "));
             default: return esc(p[colId] || "");
           }
@@ -3989,7 +3991,7 @@
         </div>
         <label class="create-exp-label">
           <span>Especificaciones ${renderVisibilityHint("SOFEIN, el cliente y los proveedores a los que se pida oferta")}</span>
-          <textarea name="suministro_especificaciones_${idx}" class="create-exp-input create-exp-textarea" rows="4" placeholder="Describe el suministro con el detalle necesario: material, dimensiones, normativa, tolerancias, condiciones de entrega…"></textarea>
+          <textarea name="suministro_especificaciones_${idx}" class="create-exp-input create-exp-textarea" rows="4" data-spec-suggest placeholder="Describe el suministro con el detalle necesario: material, dimensiones, normativa, tolerancias, condiciones de entrega…"></textarea>
         </label>
         ${isRoleAdmin ? `
         <label class="create-exp-label">
@@ -4620,7 +4622,17 @@
   const formatEuroUnit = n => fmtNumEs(n, 2, 2) + " €";
   const sumTipoKey = sum => String(sum?.tipo || "otros").toLowerCase();
   const getSumUnidadesNum = sum => sum?.unidadesNum || parseCantidad(sum?.unidades) || 1;
-  const getProveedorConformidades = prv => (prv?.conformidades && prv.conformidades.length ? prv.conformidades : (prv?.homologaciones || []));
+  const getConformidadesGenerales = prv => (prv?.conformidades && prv.conformidades.length ? prv.conformidades : (prv?.homologaciones || []));
+  // Cumplimientos que el proveedor solo acredita para un producto concreto (además de los generales)
+  const getConformidadesProducto = (prv, tipoKey) => ((prv?.suministrosCondiciones || {})[tipoKey] || {}).conformidades || [];
+  const getProveedorConformidades = (prv, sum = null) => uniqueTexts([...getConformidadesGenerales(prv), ...(sum ? getConformidadesProducto(prv, sumTipoKey(sum)) : [])]);
+  const getAllConformidades = prv => uniqueTexts([...getConformidadesGenerales(prv), ...Object.keys(prv?.suministrosCondiciones || {}).flatMap(k => getConformidadesProducto(prv, k))]);
+
+  // Nota interna de la ficha: icono con el texto al pasar el ratón (o al enfocar). Solo la ve SOFEIN.
+  function renderNotaInternaHint(entity) {
+    if (activeRole !== "admin" || !entity || !entity.notasInternas) return "";
+    return `<span class="nota-interna" tabindex="0" role="note" aria-label="Nota interna: ${escHTML(entity.notasInternas)}">${icon("edit", 11)} Nota interna<span class="nota-interna-pop" aria-hidden="true"><small>${icon("lock", 10)} Solo SOFEIN</small>${escHTML(entity.notasInternas)}</span></span>`;
+  }
 
   function getProveedorCondiciones(prv, sum) {
     const c = (prv?.suministrosCondiciones || {})[sumTipoKey(sum)] || {};
@@ -4643,7 +4655,7 @@
     const total = Math.round(budget * [1, 1.04, 0.97, 1.08][idx % 4]);
     const fecha = sum.fechaEntregaIso ? new Date(sum.fechaEntregaIso) : new Date();
     fecha.setDate(fecha.getDate() + [-4, 3, -7, 0][idx % 4]);
-    const conf = getProveedorConformidades(prv);
+    const conf = getProveedorConformidades(prv, sum);
     return {
       proveedorId: prv.id,
       nombre: prv.nombre,
@@ -4695,7 +4707,8 @@
       adjudicacionConfirmadaCliente: false
     };
     if (done) {
-      const winner = DIRECTORIO_PROVEEDORES.find(p => p.nombre === sum.proveedor) || cands[0];
+      const winner = DIRECTORIO_PROVEEDORES.find(p => p.nombre === sum.proveedor)
+        || { id: "EXTERNO", nombre: sum.proveedor || "Por determinar", cif: "—", sede: "—", conformidades: [] }; // contratado con alguien que no está en el directorio
       const q = buildDemoQuote(winner, sum, 0);
       q.precioTotal = parseBudgetNumber(sum.presupuesto) || q.precioTotal;
       q.precioUnitario = Math.round((q.precioTotal / getSumUnidadesNum(sum)) * 100) / 100;
@@ -4709,7 +4722,7 @@
       m.adjudicacionConfirmadaCliente = true;
     } else if (sum.id === "SUM-13") {
       // Demo convencional: SOFEIN ha pedido y validado las ofertas y ha enviado al cliente su oferta (v1)
-      const pedidos = [...new Set([SELECTOR_MY_PROVIDER_ID, ...ids.slice(0, 3)])];
+      const pedidos = [...new Set([SELECTOR_MY_PROVIDER_ID, ...[...ids].sort().slice(0, 3)])];
       m.proveedoresPreseleccionadosPorAdmin = pedidos;
       m.proveedoresSeleccionadosPorCliente = pedidos;
       pedidos.forEach((pid, i) => {
@@ -4724,7 +4737,7 @@
       m.faseSelector = "oferta_cliente";
     } else if (sum.id === "SUM-08") {
       // Demo: SUM-08 (Placas) ya en cotización; IberRail tiene la petición pendiente de responder
-      const pedidos = [...new Set([...ids.slice(0, 2), SELECTOR_MY_PROVIDER_ID])];
+      const pedidos = [...new Set([...[...ids].sort().slice(0, 2), SELECTOR_MY_PROVIDER_ID])];
       m.proveedoresPreseleccionadosPorAdmin = [...new Set([...m.proveedoresPreseleccionadosPorAdmin, ...pedidos])];
       m.proveedoresSeleccionadosPorCliente = pedidos;
       m.seleccionClienteEnviada = true;
@@ -5214,6 +5227,7 @@
 
   function renderSelectorProviderCard(prv, sum, checkboxHTML, extraHTML = "") {
     const cond = getProveedorCondiciones(prv, sum);
+    const propias = getConformidadesProducto(prv, sumTipoKey(sum));
     return `
       <article class="selector-provider-card ${/checked/.test(checkboxHTML) ? "is-selected" : ""}">
         <div class="selector-card-head">
@@ -5221,8 +5235,10 @@
             <strong style="font-size:0.95rem;color:var(--entity-text);display:block">${escHTML(prv.nombre)}</strong>
             <small style="color:var(--entity-muted);font-size:0.72rem">${escHTML(prv.sede)} · CIF ${prv.cif}</small>
           </div>
+          ${renderNotaInternaHint(prv)}
         </div>
-        ${renderConformidadTags(getProveedorConformidades(prv))}
+        ${renderConformidadTags(getConformidadesGenerales(prv))}
+        ${propias.length ? `<div class="selector-conf-producto"><span>Para ${escHTML(sumTipoKey(sum))}</span>${renderConformidadTags(propias)}</div>` : ""}
         <div class="selector-metrics-row">
           <div class="selector-metric-item">
             <span>Plazo medio</span>
@@ -5532,7 +5548,7 @@
       const hasOffer = estado && estado !== "pendiente";
       const isClosed = estado === "rechazada" || estado === "adjudicada";
       const units = getSumUnidadesNum(sum);
-      const myConf = getProveedorConformidades(myPrv);
+      const myConf = getProveedorConformidades(myPrv, sum);
       const allConf = [...new Set([...myConf, ...getActiveConformidades().map(c => c.nombre)])];
       const committed = new Set(q?.conformidades || myConf);
       const diff = hasOffer ? getQuoteDeliveryDiff(q, sum) : null;
@@ -5806,7 +5822,7 @@
               return `
                 <article class="selector-quote-card">
                   <div class="selector-quote-card-head">
-                    <div><strong>${escHTML(prv.nombre)}</strong><small>${escHTML(prv.sede)} · CIF ${prv.cif}</small></div>
+                    <div><strong>${escHTML(prv.nombre)}</strong><small>${escHTML(prv.sede)} · CIF ${prv.cif}</small>${renderNotaInternaHint(prv)}</div>
                     ${estado === "pendiente" ? `<span class="dossier-chip pending">Pendiente de respuesta</span>` : renderQuoteEstadoBadge(estado)}
                   </div>
                   ${estado !== "pendiente" && q.validacion ? `
@@ -8273,7 +8289,7 @@
       case "tipo": return s.tipo;
       case "descripcion": return s.descripcion || "";
       case "unidades": return s.unidades;
-      case "expediente": return s.expId;
+      case "expediente": return s.expId || "Sin estudio";
       case "proveedor": return s.proveedor;
       case "cliente": return s.cliente;
       case "destino": return s.destino;
@@ -8427,7 +8443,7 @@
         return fixedOptions([["gt10k", "&gt; 10.000"], ["1k-10k", "1.000 – 10.000"], ["lt1k", "&lt; 1.000"]]);
       }
       case "expediente": {
-        const exps = Array.from(new Set(optionRows.map(s => s.expId))).sort();
+        const exps = Array.from(new Set(optionRows.map(s => s.expId))).filter(Boolean).sort();
         return exps.map(e => `<option value="${e}" ${suministrosFilters.expediente === e ? "selected" : ""}>${e}</option>`).join("");
       }
       case "proveedor": {
@@ -8439,7 +8455,7 @@
         return clis.map(c => `<option value="${c}" ${suministrosFilters.cliente === c ? "selected" : ""}>${c.length > 22 ? c.slice(0, 20) + "…" : c}</option>`).join("");
       }
       case "destino": {
-        const dests = Array.from(new Set(optionRows.map(s => s.destino))).sort();
+        const dests = Array.from(new Set(optionRows.map(s => s.destino))).filter(Boolean).sort();
         return dests.map(d => `<option value="${d}" ${suministrosFilters.destino === d ? "selected" : ""}>${d.length > 24 ? d.slice(0, 22) + "…" : d}</option>`).join("");
       }
       case "ano": {
@@ -8618,6 +8634,7 @@
               </th>
             `;
           }).join("")}
+          ${role === "admin" ? `<th class="suministros-th suministro-manage-th">Editar</th>` : ""}
         </tr>
       </thead>
     `;
@@ -8661,9 +8678,9 @@
         case "expediente":
           return `
             <td>
-              <a href="#${role}/expedientes/${s.expId}" class="suministro-exp-link" data-row-hint="Abrir expediente ${s.expId}">
+              ${!s.expId ? `<span class="suministro-sin-estudio">Sin estudio</span>` : `<a href="#${role}/${pageSection(phasePageOf(s.faseActual ?? 0))}/${s.expId}" class="suministro-exp-link" data-row-hint="Abrir expediente ${s.expId}">
                 ${s.expId}
-              </a>
+              </a>`}
             </td>
           `;
         case "proveedor":
@@ -8675,13 +8692,13 @@
         case "cliente":
           return `
             <td class="suministro-cli-cell">
-              <span${dirEntityLinkAttrs(s.cliente, "cliente")}>${s.cliente}</span>
+              <span${dirEntityLinkAttrs(s.cliente, "cliente")}>${s.cliente || "—"}</span>
             </td>
           `;
         case "destino":
           return `
             <td class="suministro-dest-cell">
-              <span>${s.destino}</span>
+              <span>${s.destino || "—"}</span>
             </td>
           `;
         case "ano":
@@ -8691,6 +8708,7 @@
             </td>
           `;
         case "fase": {
+          if (!s.expId) return `<td>—</td>`;
           const fInfo = PHASES[s.faseActual] || {};
           const fName = SHORT_PHASE_NAMES[s.faseActual] || fInfo.name || `Fase ${s.faseActual + 1}`;
           return `
@@ -8741,8 +8759,12 @@
     const renderRowHTML = s => {
       const expHash = getSuministroDossierHash(s, role);
       return `
-        <tr class="suministros-row" data-go="${expHash}" data-row-hint="Ver suministro ${s.num} · ${s.expId}" tabindex="0" role="link" aria-label="Ver suministro ${s.num} en expediente ${s.expId}">
+        <tr class="suministros-row" ${s.expId ? `data-go="${expHash}" data-row-hint="Ver suministro ${s.num} · ${s.expId}"` : `data-sum-edit="${s.id}" data-row-hint="Editar ${s.id}"`} tabindex="0" role="link" aria-label="${s.expId ? `Ver suministro ${s.num} en ${s.expId}` : `Editar ${s.id}, sin estudio`}">
           ${visibleCols.map(colId => renderCellHTML(s, colId)).join("")}
+          ${role === "admin" ? `<td class="suministro-manage">
+            <button type="button" class="doc-tbl-icon-btn" data-sum-edit="${s.id}" data-tip="Editar" aria-label="Editar ${s.id}">${icon("edit", 14)}</button>
+            <button type="button" class="doc-tbl-icon-btn is-danger" data-sum-delete="${s.id}" data-tip="Eliminar" aria-label="Eliminar ${s.id}">${icon("x", 14)}</button>
+          </td>` : ""}
         </tr>
       `;
     };
@@ -8832,8 +8854,10 @@
         </div>
         ${role === "cliente" ? `
           <button class="admin-primary-button" type="button" data-go="#cliente/nuevo">
-            ${icon("plus", 14)} Solicitar Expediente
+            ${icon("plus", 14)} Solicitar estudio
           </button>
+        ` : role === "admin" ? `
+          <button class="admin-primary-button" type="button" data-sum-new>${icon("plus", 14)} Nuevo suministro</button>
         ` : ""}
       </div>
 
@@ -9225,7 +9249,7 @@
           suggest: () => uniqueCatalogValues("conformidades", "ambito", uniqueCatalogValues("productos", "tipo")) }
       ],
       usageLabel: "Proveedores",
-      usageList: item => DIRECTORIO_PROVEEDORES.filter(p => (p.conformidades || p.homologaciones || []).includes(item.nombre)),
+      usageList: item => DIRECTORIO_PROVEEDORES.filter(p => getAllConformidades(p).includes(item.nombre)),
       usageQuery: item => item.nombre || "",
       usage: item => CATALOG_DEFS.conformidades.usageList(item).length
     }
@@ -9522,6 +9546,9 @@
         ["conformidades", "homologaciones"].forEach(field => {
           if (Array.isArray(p[field])) p[field] = p[field].map(c => (c === item.nombre ? values.nombre : c));
         });
+        Object.values(p.suministrosCondiciones || {}).forEach(cond => {
+          if (Array.isArray(cond.conformidades)) cond.conformidades = cond.conformidades.map(c => (c === item.nombre ? values.nombre : c));
+        });
       });
     }
     if (kind === "productos" && item.etiqueta && values.etiqueta && values.etiqueta !== item.etiqueta) {
@@ -9741,7 +9768,7 @@
               <td>
                 <div style="display:flex;align-items:center;gap:8px;min-width:0">
                   <span class="admin-client-initials" style="width:26px;height:26px;min-width:26px;min-height:26px;max-width:26px;max-height:26px;flex:0 0 26px;flex-shrink:0;border-radius:50%;font-size:0.68rem;aspect-ratio:1">${p.nombre.slice(0, 2).toUpperCase()}</span>
-                  <strong style="font-size:0.78rem">${p.nombre}</strong>
+                  <span class="dir-name"><strong style="font-size:0.78rem">${escHTML(p.nombre)}</strong>${renderNotaInternaHint(p)}</span>
                 </div>
               </td>
             `;
@@ -9754,7 +9781,7 @@
           case "activos":
             return `<td>${renderProveedorActivosCell(p, idx, total)}</td>`;
           case "conformidades":
-            return `<td>${renderConformidadesTags(p.conformidades || p.homologaciones)}</td>`;
+            return `<td>${renderConformidadesTags(getAllConformidades(p))}</td>`;
           case "contacto":
             return `
               <td class="dir-cell-contact">
@@ -9776,7 +9803,7 @@
               <td>
                 <div style="display:flex;align-items:center;gap:8px;min-width:0">
                   <span class="admin-client-initials" style="width:26px;height:26px;min-width:26px;min-height:26px;max-width:26px;max-height:26px;flex:0 0 26px;flex-shrink:0;border-radius:50%;font-size:0.68rem;aspect-ratio:1;background:#1d426b">${c.nombre.slice(0, 2).toUpperCase()}</span>
-                  <strong style="font-size:0.78rem">${c.nombre}</strong>
+                  <span class="dir-name"><strong style="font-size:0.78rem">${escHTML(c.nombre)}</strong>${renderNotaInternaHint(c)}</span>
                 </div>
               </td>
             `;
@@ -9984,11 +10011,10 @@
                   ` : prvActiveList.map((p, idx) => `
                     <tr>
                       ${visiblePrvCols.map(colId => renderPrvCell(p, colId, idx, prvActiveList.length)).join("")}
-                      <td style="text-align:right">
-                        <button class="admin-quiet-button" type="button" data-org-users-open data-org-type="proveedor" data-org-id="${p.id}" title="Usuarios y actividad">${icon("users", 13)} Usuarios</button>
-                        <button class="admin-quiet-button" type="button" data-edit-dir="proveedor" data-id="${p.id}">
-                          ${icon("edit", 13)} Editar
-                        </button>
+                      <td class="suministro-manage">
+                        <button class="doc-tbl-icon-btn" type="button" data-org-users-open data-org-type="proveedor" data-org-id="${p.id}" data-tip="Usuarios" aria-label="Usuarios y actividad de ${escHTML(p.nombre)}">${icon("users", 14)}</button>
+                        <button class="doc-tbl-icon-btn" type="button" data-edit-dir="proveedor" data-id="${p.id}" data-tip="Editar" aria-label="Editar ${escHTML(p.nombre)}">${icon("edit", 14)}</button>
+                        <button class="doc-tbl-icon-btn is-danger" type="button" data-delete-dir="proveedor" data-id="${p.id}" data-tip="Eliminar" aria-label="Eliminar ${escHTML(p.nombre)}">${icon("x", 14)}</button>
                       </td>
                     </tr>
                   `).join("")}
@@ -10048,11 +10074,10 @@
                   ` : cliActiveList.map((c, idx) => `
                     <tr>
                       ${visibleCliCols.map(colId => renderCliCell(c, colId, idx, cliActiveList.length)).join("")}
-                      <td style="text-align:right">
-                        <button class="admin-quiet-button" type="button" data-org-users-open data-org-type="cliente" data-org-id="${c.id}" title="Usuarios y actividad">${icon("users", 13)} Usuarios</button>
-                        <button class="admin-quiet-button" type="button" data-edit-dir="cliente" data-id="${c.id}">
-                          ${icon("edit", 13)} Editar
-                        </button>
+                      <td class="suministro-manage">
+                        <button class="doc-tbl-icon-btn" type="button" data-org-users-open data-org-type="cliente" data-org-id="${c.id}" data-tip="Usuarios" aria-label="Usuarios y actividad de ${escHTML(c.nombre)}">${icon("users", 14)}</button>
+                        <button class="doc-tbl-icon-btn" type="button" data-edit-dir="cliente" data-id="${c.id}" data-tip="Editar" aria-label="Editar ${escHTML(c.nombre)}">${icon("edit", 14)}</button>
+                        <button class="doc-tbl-icon-btn is-danger" type="button" data-delete-dir="cliente" data-id="${c.id}" data-tip="Eliminar" aria-label="Eliminar ${escHTML(c.nombre)}">${icon("x", 14)}</button>
                       </td>
                     </tr>
                   `).join("")}
@@ -10071,7 +10096,7 @@
               <span class="admin-client-initials">${p.nombre.slice(0, 2).toUpperCase()}</span>
               <span class="admin-verified">${icon("shield", 14)} Homologado</span>
             </div>
-            <h2 style="margin:16px 0 4px">${p.nombre}</h2>
+            <h2 style="margin:16px 0 4px">${p.nombre}</h2>${renderNotaInternaHint(p)}
             <div style="display:flex;gap:8px;font-size:0.75rem;color:var(--entity-muted);margin-bottom:12px">
               <span><b>CIF:</b> ${p.cif}</span>
               <span>·</span>
@@ -10088,7 +10113,7 @@
               </div>
               <div>
                 <dt>Cumplimientos</dt>
-                <dd>${renderConformidadesTags(p.conformidades || p.homologaciones)}</dd>
+                <dd>${renderConformidadesTags(getAllConformidades(p))}</dd>
               </div>
             </dl>
             <footer style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid var(--entity-line)">
@@ -10100,6 +10125,7 @@
                         <button class="admin-quiet-button" type="button" data-edit-dir="proveedor" data-id="${p.id}">
                 ${icon("edit", 13)} Editar
               </button>
+              <button class="admin-quiet-button is-danger" type="button" data-delete-dir="proveedor" data-id="${p.id}" title="Eliminar" aria-label="Eliminar ${escHTML(p.nombre)}">${icon("x", 13)}</button>
             </footer>
           </article>
         `).join("");
@@ -10110,7 +10136,7 @@
               <span class="admin-client-initials" style="background:#1d426b">${c.nombre.slice(0, 2).toUpperCase()}</span>
               <span class="admin-verified" style="color:#60a5fa">${icon("shield", 14)} Contratista Activo</span>
             </div>
-            <h2 style="margin:16px 0 4px">${c.nombre}</h2>
+            <h2 style="margin:16px 0 4px">${c.nombre}</h2>${renderNotaInternaHint(c)}
             <div style="display:flex;gap:8px;font-size:0.75rem;color:var(--entity-muted);margin-bottom:12px">
               <span><b>CIF:</b> ${c.cif}</span>
               <span>·</span>
@@ -10135,6 +10161,7 @@
                         <button class="admin-quiet-button" type="button" data-edit-dir="cliente" data-id="${c.id}">
                 ${icon("edit", 13)} Editar
               </button>
+              <button class="admin-quiet-button is-danger" type="button" data-delete-dir="cliente" data-id="${c.id}" title="Eliminar" aria-label="Eliminar ${escHTML(c.nombre)}">${icon("x", 13)}</button>
             </footer>
           </article>
         `).join("");
@@ -10727,6 +10754,8 @@
                 <div class="selector-homologations">
                   ${prv.suministros.map(t => `<span class="selector-homologation-chip">${icon(getSuministroTypeIcon(t), 12)} ${escHTML(t.charAt(0).toUpperCase() + t.slice(1))}</span>`).join("")}
                 </div>
+                ${prv.suministros.filter(t => getConformidadesProducto(prv, t).length).map(t => `<div class="selector-conf-producto"><span>Cumplimientos solo para ${escHTML(t)}</span>${renderConformidadTags(getConformidadesProducto(prv, t))}</div>`).join("")}
+                <p class="b2b-profile-hint">En «Editar» puedes indicar los cumplimientos propios de cada producto.</p>
               ` : `<p class="reg-empty">Sin suministros registrados.</p>`}
             </div>
           </details>
@@ -12387,8 +12416,9 @@
 
         const isMultiSum = suministrosList.length > 1;
         const newSums = [];
+        const lastNum = maxIdNum(SUMINISTROS);
         suministrosList.forEach((s, i) => {
-          const nextIndex = SUMINISTROS.length + 1 + i;
+          const nextIndex = lastNum + 1 + i;
           const numStr = String(nextIndex).padStart(2, "0");
           const effectiveDate = s.fechaObjetivo || fechaObj;
           const sumId = `SUM-${numStr}`;
@@ -16070,6 +16100,308 @@
     `;
   }
 
+  /* ---------- Altas, cambios de nombre y bajas en Clientes, Proveedores, catálogos y Suministros ---------- */
+  const maxIdNum = list => list.reduce((m, x) => Math.max(m, parseInt(String(x.id).split("-")[1], 10) || 0), 0);
+  const nextDirId = (list, prefix) => `${prefix}-${String(maxIdNum(list) + 1).padStart(2, "0")}`;
+
+  // El nombre va copiado en estudios, expedientes y suministros: al cambiarlo se actualiza también ahí
+  function renameEntityInRecords(kind, antes, ahora) {
+    if (!antes || antes === ahora) return;
+    [...EXPEDIENTES, ...SUMINISTROS].forEach(r => { if (r[kind] === antes) r[kind] = ahora; });
+    if (kind !== "proveedor") return;
+    SUMINISTROS.forEach(s => {
+      const m = s.matching;
+      if (!m) return;
+      if (m.proveedorAdjudicado === antes) m.proveedorAdjudicado = ahora;
+      if (m.ofertaSofein && m.ofertaSofein.proveedorNombre === antes) m.ofertaSofein.proveedorNombre = ahora;
+      Object.values(m.cotizaciones || {}).forEach(q => { if (q.nombre === antes) q.nombre = ahora; });
+    });
+  }
+
+  // Estudios y expedientes que usan una ficha: mientras haya alguno, no se puede eliminar
+  function getRecordUses(kind, item) {
+    const uses = new Map();
+    const add = (s, exp) => {
+      if (!exp) { uses.set(s.id, { label: `${s.id} · ${s.tipo}`, sub: "Suministro sin estudio", go: "#admin/suministros" }); return; }
+      const enExp = s ? sumPageOf(s, exp) === "expediente" : phasePageOf(exp.faseActual ?? 0) === "expediente";
+      uses.set(exp.id + enExp, { label: exp.id, sub: `${enExp ? "Expediente" : "Estudio"} · ${exp.tituloGenerico || exp.producto || ""}`, go: `#admin/${enExp ? "expedientes" : "estudios"}/${exp.id}` });
+    };
+    const expOf = s => EXPEDIENTES.find(e => e.id === s.expId) || null;
+    if (kind === "cliente") EXPEDIENTES.filter(e => e.cliente && sameEntity(e.cliente, item.nombre)).forEach(e => add(SUMINISTROS.find(s => s.expId === e.id), e));
+    else if (kind === "suministro") { const e = expOf(item); if (e) add(item, e); }
+    else SUMINISTROS.forEach(s => {
+      const exp = expOf(s);
+      const m = exp ? ensureSuministroMatching(exp, s) : null;
+      const usa = kind === "proveedor" ? (s.proveedor && s.proveedor !== "Por determinar" && sameEntity(s.proveedor, item.nombre)) || !!(m && m.cotizaciones[item.id])
+        : kind === "productos" ? sameText(s.tipo, prodTipo(item)) && (!prodSubtipo(item) || sameText(s.subtipo, prodSubtipo(item)) || (!s.subtipo && String(s.descripcion || "").toLowerCase().includes(prodSubtipo(item).toLowerCase())))
+        : !!m && ((m.requisitosExigidosCliente || []).includes(item.nombre) || Object.values(m.cotizaciones).some(q => (q.conformidades || []).includes(item.nombre)));
+      if (usa) add(s, exp);
+    });
+    return [...uses.values()];
+  }
+
+  // Pide confirmación o, si la ficha está en uso, explica por qué no se puede eliminar y enlaza dónde se usa
+  function openDeleteRecordModal(kind, item, { nombre, extra = "", onDelete }) {
+    const modalWrap = document.getElementById("modalContainer");
+    if (!modalWrap) return;
+    const uses = getRecordUses(kind, item);
+    const blocked = uses.length > 0;
+    modalWrap.innerHTML = `
+      <div class="procurement-modal-backdrop" id="deleteRecordBackdrop">
+        <div class="procurement-modal" style="width:min(500px,100%)" role="dialog" aria-modal="true" aria-labelledby="deleteRecordTitle">
+          <div class="procurement-modal-head">
+            <div><h3 id="deleteRecordTitle">${blocked ? "No se puede eliminar" : "Eliminar"} «${escHTML(nombre)}»</h3></div>
+            <button type="button" data-delete-close aria-label="Cerrar">×</button>
+          </div>
+          <div class="procurement-modal-body" style="gap:12px">
+            ${blocked ? `
+              <p class="delete-record-text">Está en ${uses.length === 1 ? "este registro" : `estos ${uses.length} registros`}. Solo se pueden eliminar fichas sin estudios ni expedientes.</p>
+              <ul class="delete-record-uses">
+                ${uses.slice(0, 6).map(u => `<li><a href="${u.go}" data-delete-close><strong>${escHTML(u.label)}</strong><span>${escHTML(u.sub)}</span></a></li>`).join("")}
+                ${uses.length > 6 ? `<li class="is-more">y ${uses.length - 6} más</li>` : ""}
+              </ul>` : `<p class="delete-record-text">No tiene estudios ni expedientes. ${extra}Esta acción no se puede deshacer.</p>`}
+          </div>
+          <div class="procurement-modal-footer">
+            ${blocked ? `<button class="admin-primary-button" type="button" data-delete-close>Entendido</button>` : `
+              <button class="admin-quiet-button" type="button" data-delete-close>Cancelar</button>
+              <button class="admin-primary-button is-danger" type="button" id="confirmDeleteRecordBtn">${icon("x", 14)} Eliminar</button>`}
+          </div>
+        </div>
+      </div>`;
+    const close = () => { modalWrap.innerHTML = ""; };
+    modalWrap.querySelectorAll("[data-delete-close]").forEach(b => b.addEventListener("click", close));
+    document.getElementById("deleteRecordBackdrop")?.addEventListener("click", e => { if (e.target.id === "deleteRecordBackdrop") close(); });
+    document.getElementById("confirmDeleteRecordBtn")?.addEventListener("click", () => {
+      close();
+      onDelete();
+      showToast(`✓ «${nombre}» eliminado`);
+      renderApp();
+    });
+    modalWrap.querySelector(".procurement-modal-footer button")?.focus();
+  }
+
+  function deleteDirEntity(kind, id) {
+    const list = kind === "proveedor" ? DIRECTORIO_PROVEEDORES : DIRECTORIO_CLIENTES;
+    const item = list.find(x => x.id === id);
+    if (!item || activeRole !== "admin") return;
+    openDeleteRecordModal(kind, item, {
+      nombre: item.nombre,
+      onDelete: () => {
+        list.splice(list.indexOf(item), 1);
+        if (kind !== "proveedor") return;
+        // Sale también de las preselecciones en las que aún no se le había pedido oferta
+        SUMINISTROS.forEach(({ matching: m }) => {
+          if (!m) return;
+          ["proveedoresRecomendados", "proveedoresPreseleccionadosPorAdmin", "proveedoresSeleccionadosPorCliente", "solicitudSofein"].forEach(k => {
+            if (Array.isArray(m[k])) m[k] = m[k].filter(x => x !== id);
+          });
+        });
+      }
+    });
+  }
+
+  // Con ofertas pedidas o contrato, los datos del suministro ya son un compromiso: solo se tocan las notas internas
+  const isSumDatosFijos = (exp, sum) => !!exp && ((sum.faseActual ?? 0) > 1 || ((sum.faseActual ?? 0) === 1 && Object.keys(ensureSuministroMatching(exp, sum).cotizaciones).length > 0));
+  // Estudios en los que todavía cabe otro suministro
+  const getEstudiosAbiertos = () => EXPEDIENTES.filter(e => !e.cerrado && e.origen !== "directo" && (e.faseActual ?? 0) <= 1 && !(isConvencional(e) && e.ofertaSofein));
+
+  // Alta y edición de un suministro desde la página Suministros (solo SOFEIN)
+  function openSuministroModal(sum = null) {
+    const modalWrap = document.getElementById("modalContainer");
+    if (!modalWrap || activeRole !== "admin") return;
+    const exp = sum ? EXPEDIENTES.find(e => e.id === sum.expId) || null : null;
+    const fijo = sum ? isSumDatosFijos(exp, sum) : false;
+    const tipos = uniqueTexts(getActiveProductos().map(prodTipo));
+    const tipo = sum ? sum.tipo : (tipos.find(t => !sameText(t, "Otros")) || "Otros");
+    const dis = fijo ? "disabled" : "";
+    const unidad = getUnidadInfo(tipo);
+    modalWrap.innerHTML = `
+      <div class="procurement-modal-backdrop" id="sumModalBackdrop">
+        <div class="procurement-modal" style="width:min(680px,100%)" role="dialog" aria-modal="true" aria-labelledby="sumModalTitle">
+          <div class="procurement-modal-head">
+            <div><h3 id="sumModalTitle">${sum ? `Editar ${sum.id}` : "Nuevo suministro"}</h3></div>
+            <button type="button" data-sum-close aria-label="Cerrar">×</button>
+          </div>
+          <form id="sumModalForm">
+            <div class="procurement-modal-body sum-modal-body">
+              ${fijo ? `<p class="sum-modal-aviso">${icon("lock", 13)} Este suministro ya tiene ofertas pedidas o contrato, así que aquí solo puedes cambiar las notas internas.</p>` : ""}
+              <div class="suministro-item sum-modal-item">
+                <div class="create-exp-grid-3 is-even">
+                  <label class="create-exp-label">Tipo de suministro
+                    <select name="tipo" class="create-exp-select" data-sum-tipo ${dis}>${renderProductoOptions()}${tipos.some(t => sameText(t, tipo)) ? "" : optionHTML(tipo)}</select>
+                  </label>
+                  <div class="create-exp-field">
+                    <label class="create-exp-label">Subtipo<select class="create-exp-select" data-sum-subtipo ${dis}></select></label>
+                    <small class="create-especial-hint" hidden>Descríbelo en las especificaciones.</small>
+                    ${renderNuevoValorHTML("subtipo", "Nombre del nuevo subtipo")}
+                  </div>
+                  <div class="create-exp-field">
+                    <label class="create-exp-label">Detalle<select class="create-exp-select" data-sum-detalle ${dis}></select></label>
+                    ${renderNuevoValorHTML("detalle", "Nombre del nuevo detalle")}
+                  </div>
+                </div>
+                <div class="create-exp-grid-3 is-even">
+                  <label class="create-exp-label"><span data-unidad-label>${unidad.label}</span>
+                    <input name="suministro_unidades" class="create-exp-input" required value="${escHTML(sum?.unidades || "")}" placeholder="Ej: ${unidad.ejemplo}" data-unidad-tipo="${escHTML(tipo)}" ${dis} />
+                  </label>
+                  <label class="create-exp-label">Fecha solicitada
+                    <input name="fecha" type="date" class="create-exp-input" value="${sum ? sum.fechaEntregaIso || "" : getDefaultFechaSolicitada()}" ${dis} />
+                  </label>
+                  <label class="create-exp-label">Estudio
+                    ${exp ? `<input class="create-exp-input" value="${exp.id}" disabled />` : `
+                    <select name="expId" class="create-exp-select">
+                      <option value="">Sin estudio todavía</option>
+                      ${getEstudiosAbiertos().map(e => `<option value="${e.id}">${e.id} · ${escHTML(e.tituloGenerico || e.producto || "")}</option>`).join("")}
+                    </select>`}
+                  </label>
+                </div>
+                <label class="create-exp-label"><span>Especificaciones ${renderVisibilityHint("SOFEIN, el cliente y los proveedores a los que se pida oferta")}</span>
+                  <textarea name="especificaciones" class="create-exp-input create-exp-textarea" rows="3" data-spec-suggest ${dis}>${escHTML(sum ? sum.especificaciones || sum.descripcion || "" : "")}</textarea>
+                </label>
+                <label class="create-exp-label"><span>Notas internas ${SOLO_SOFEIN_TAG}</span>
+                  <textarea name="notasInternas" class="create-exp-input create-exp-textarea is-short" rows="2">${escHTML(sum?.notasInternas || "")}</textarea>
+                </label>
+              </div>
+            </div>
+            <div class="procurement-modal-footer">
+              <button class="admin-quiet-button" type="button" data-sum-close>Cancelar</button>
+              <button class="admin-primary-button" type="submit">${icon("check", 14)} ${sum ? "Guardar cambios" : "Crear suministro"}</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+
+    const row = modalWrap.querySelector(".sum-modal-item");
+    const form = document.getElementById("sumModalForm");
+    const tipoSel = row.querySelector("[data-sum-tipo]");
+    tipoSel.value = Array.from(tipoSel.options).find(o => sameText(o.value, tipo))?.value || tipo;
+    refreshRowProducto(row, { subtipo: sum?.subtipo || "", detalle: sum?.detalle || "" });
+    if (fijo) row.querySelector("[data-sum-detalle]").disabled = true;
+    const close = () => { modalWrap.innerHTML = ""; };
+    modalWrap.querySelectorAll("[data-sum-close]").forEach(b => b.addEventListener("click", close));
+    row.addEventListener("change", e => {
+      if (e.target.matches("[data-sum-tipo]")) refreshRowProducto(row);
+      else if (e.target.matches("[data-sum-subtipo]")) refreshRowProducto(row, { subtipo: e.target.value });
+      else if (e.target.matches("[data-sum-detalle]")) refreshRowProducto(row, { subtipo: row.querySelector("[data-sum-subtipo]").value, detalle: e.target.value });
+      else if (e.target.name === "suministro_unidades") e.target.value = cantidadTexto(e.target.value, tipoSel.value);
+    });
+    const addNuevo = kind => {
+      const p = readRowProducto(row);
+      if (!p[kind]) return;
+      addProductoToCatalog(p.tipo, p.subtipo, p.detalle);
+      refreshRowProducto(row, p);
+    };
+    row.addEventListener("click", e => {
+      const kind = e.target.closest(".create-nuevo")?.dataset.nuevo;
+      if (e.target.closest("[data-nuevo-add]")) addNuevo(kind);
+      else if (e.target.closest("[data-nuevo-cancel]")) refreshRowProducto(row, kind === "detalle" ? { subtipo: readRowProducto(row).subtipo } : {});
+    });
+    row.addEventListener("keydown", e => {
+      const box = e.target.closest(".create-nuevo");
+      if (e.key !== "Enter" || !box || e.target.tagName !== "INPUT") return;
+      e.preventDefault();
+      addNuevo(box.dataset.nuevo);
+    });
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      const notas = form.elements.notasInternas.value.trim();
+      if (fijo) {
+        sum.notasInternas = notas;
+      } else {
+        const p = readRowProducto(row);
+        if (row.querySelector(".create-nuevo:not([hidden])")) addProductoToCatalog(p.tipo, p.subtipo, p.detalle);
+        const espec = form.elements.especificaciones.value.trim();
+        const unidades = cantidadTexto(form.elements.suministro_unidades.value, p.tipo);
+        const iso = form.elements.fecha.value;
+        const tipoAntes = sum ? sum.tipo : p.tipo;
+        const target = sum || createSuministroSuelto();
+        Object.assign(target, p, {
+          especificaciones: espec,
+          descripcion: uniqueTexts([p.subtipo, p.detalle, espec]).join(" · "),
+          unidades, unidadesNum: parseCantidad(unidades) || 1, notasInternas: notas,
+          fechaEntregaIso: iso, fechaEntrega: iso ? formatIsoDateEs(iso) : "Sin fecha"
+        });
+        if (!sameText(tipoAntes, p.tipo)) delete target.matching; // otro producto, otros proveedores
+        const destino = EXPEDIENTES.find(x => x.id === form.elements.expId?.value);
+        if (destino) addSuministroToEstudio(target, destino);
+        else if (exp) addExpedienteCambioLog(exp, { tipo: "Alcance", suministro: target.id, fase: 0, titulo: `SOFEIN actualiza los datos de ${target.id}`, detalle: `${productoLabel(target)} · ${unidades}` });
+        sum = sum || target;
+      }
+      close();
+      showToast(`✓ ${sum.id} guardado`);
+      renderApp();
+    });
+  }
+
+  function createSuministroSuelto() {
+    const n = String(maxIdNum(SUMINISTROS) + 1).padStart(2, "0");
+    const s = { id: `SUM-${n}`, num: n, subtipo: "", detalle: "", presupuesto: null, adjunto: null, expId: "", proveedor: "Por determinar", cliente: "", destino: "", ano: new Date().getFullYear(), faseActual: 0, faseNombre: "", accionesPendientes: 0, estado: "activo" };
+    SUMINISTROS.unshift(s);
+    return s;
+  }
+
+  // Al entrar en un estudio, el suministro toma su cliente, su destino y su fase
+  function addSuministroToEstudio(sum, exp) {
+    const otros = SUMINISTROS.filter(s => s.expId === exp.id && s !== sum);
+    // Con un solo suministro la documentación era la del estudio: pasa a ser también la de ese suministro
+    if (otros.length === 1 && !otros[0].deliverables) otros[0].deliverables = exp.deliverables;
+    const fase = exp.estado === "pending_validation" ? 0 : 1;
+    Object.assign(sum, { expId: exp.id, cliente: exp.cliente, destino: exp.destinatarioFinal, faseActual: fase, faseNombre: `${PHASES[fase].num}. ${PHASES[fase].name}` });
+    if (otros.length) sum.deliverables = { 0: (exp.deliverables[0] || []).filter(d => d.scope === "General").map(d => ({ ...d })), 1: [], 2: [], 3: [], 4: [] };
+    exp.numSuministros = otros.length + 1;
+    addExpedienteCambioLog(exp, { tipo: "Alcance", suministro: sum.id, fase: 0, titulo: `SOFEIN añade ${sum.id} al estudio`, detalle: `${productoLabel(sum)} · ${sum.unidades}` });
+    pushAutoNotice({ exp, sumId: sum.id, roles: ["cliente"], categoria: "Alcance", titulo: `SOFEIN ha añadido ${sum.id} (${sum.tipo}) a tu estudio`, descripcion: `${sum.unidades}${sum.descripcion ? ` · ${sum.descripcion}` : ""}`, accion: "Ver estudio" });
+  }
+
+  function deleteSuministro(id) {
+    const sum = SUMINISTROS.find(s => s.id === id);
+    if (!sum || activeRole !== "admin") return;
+    openDeleteRecordModal("suministro", sum, { nombre: `${sum.id} · ${sum.tipo}`, onDelete: () => SUMINISTROS.splice(SUMINISTROS.indexOf(sum), 1) });
+  }
+
+  /* ---------- Especificaciones ya usadas: se proponen al escribir ---------- */
+  function getSpecSuggestions(area) {
+    const row = area.closest(".suministro-item");
+    if (!row) return [];
+    const { tipo, subtipo } = readRowProducto(row);
+    const words = area.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const propias = activeRole === "cliente" ? getSuministrosForRole("cliente") : SUMINISTROS;
+    const mismas = propias.filter(s => sameText(s.tipo, tipo));
+    const orden = [...mismas.filter(s => subtipo && sameText(s.subtipo, subtipo)), ...mismas];
+    return uniqueTexts(orden.map(s => (s.especificaciones || s.descripcion || "").trim()))
+      .filter(t => !sameText(t, area.value) && words.every(w => t.toLowerCase().includes(w))).slice(0, 4);
+  }
+  function showSpecSuggestions(area) {
+    document.querySelectorAll(".spec-suggest").forEach(x => x.remove());
+    const list = getSpecSuggestions(area);
+    if (!list.length) return;
+    const box = document.createElement("div");
+    box.className = "spec-suggest";
+    box.innerHTML = `<small>Especificaciones ya usadas</small>${list.map(t => `<button type="button" data-spec="${escHTML(t)}">${escHTML(t)}</button>`).join("")}`;
+    box.addEventListener("mousedown", e => e.preventDefault()); // el clic no debe quitar el foco antes de elegir
+    box.addEventListener("click", e => {
+      e.preventDefault();
+      const b = e.target.closest("[data-spec]");
+      if (!b) return;
+      area.value = b.dataset.spec;
+      area.focus();
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      box.remove();
+    });
+    area.after(box);
+  }
+  ["focusin", "input"].forEach(ev => document.addEventListener(ev, e => {
+    if (e.target.matches?.("[data-spec-suggest]")) showSpecSuggestions(e.target);
+  }));
+  document.addEventListener("focusout", e => {
+    if (!e.target.matches?.("[data-spec-suggest]")) return;
+    setTimeout(() => { if (!document.activeElement?.closest(".spec-suggest")) document.querySelectorAll(".spec-suggest").forEach(x => x.remove()); }, 0);
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || !document.querySelector(".spec-suggest")) return;
+    document.querySelectorAll(".spec-suggest").forEach(x => x.remove());
+  });
+
   function openAddOrEditEntityModal(entityToEdit = null, defaultType = "proveedor") {
     const modalWrap = document.getElementById("modalContainer");
     if (!modalWrap) return;
@@ -16089,7 +16421,7 @@
 
     // Suministros iniciales y condiciones por suministro
     const rawInitialSums = entityToEdit?.suministros || (entityToEdit?.materiales ? [entityToEdit.materiales] : []);
-    const initialSums = getGenericSuministrosList(rawInitialSums);
+    const initialSums = isEdit ? getGenericSuministrosList(rawInitialSums) : [];
     const selectedSuministrosSet = new Set(initialSums);
 
     // Mapa de condiciones por suministro
@@ -16098,7 +16430,8 @@
     GENERIC_SUMINISTROS.forEach(s => {
       suministrosCondMap[s] = {
         leadTime: existingCondMap[s]?.leadTime || (entityToEdit?.leadTimeMedio && initialSums.includes(s) ? entityToEdit.leadTimeMedio : ""),
-        condicionesPago: existingCondMap[s]?.condicionesPago || (entityToEdit?.condicionesPago && initialSums.includes(s) ? entityToEdit.condicionesPago : "")
+        condicionesPago: existingCondMap[s]?.condicionesPago || (entityToEdit?.condicionesPago && initialSums.includes(s) ? entityToEdit.condicionesPago : ""),
+        conformidades: [...(existingCondMap[s]?.conformidades || [])]
       };
     });
 
@@ -16208,7 +16541,7 @@
                 <div style="display:grid;gap:10px;margin-top:2px">
                   <div style="display:flex;align-items:center;justify-content:space-between">
                     <span style="font-size:0.75rem;font-weight:600;color:var(--entity-muted)">Condiciones por suministro</span>
-                    <small style="font-size:0.7rem;color:var(--entity-muted)">(Plazo medio y condiciones habituales específicas)</small>
+                    <small style="font-size:0.7rem;color:var(--entity-muted)">(Plazo, pago y cumplimientos propios de cada producto)</small>
                   </div>
                   <div id="suministrosCondBoxesWrap" style="display:grid;gap:10px"></div>
                 </div>
@@ -16233,6 +16566,12 @@
                 </div>
               </div>
 
+              ${activeRole === "admin" ? `
+              <label class="create-exp-label">
+                <span>Notas internas ${SOLO_SOFEIN_TAG}</span>
+                <textarea name="notasInternas" class="create-exp-input create-exp-textarea is-short" rows="3" maxlength="1000" placeholder="Ej: responde rápido, pero conviene confirmar el plazo por teléfono">${escHTML(entityToEdit?.notasInternas || "")}</textarea>
+                <small class="selector-note-hint">En los proveedores aparecen también al pedir cotizaciones, pasando el ratón por «Nota interna».</small>
+              </label>` : ""}
             </div>
             <div class="procurement-modal-footer" style="padding:16px 24px">
               <button class="admin-quiet-button" type="button" id="cancelAddEntityBtn">Cancelar</button>
@@ -16282,8 +16621,13 @@
 
     // Renderizar cajas de Condiciones por cada suministro
     const condBoxesWrap = document.getElementById("suministrosCondBoxesWrap");
+    // Los cumplimientos por producto se leen de su campo de etiquetas antes de repintar o guardar
+    const readCondConformidades = () => condBoxesWrap?.querySelectorAll("[data-cond-conf]").forEach(el => {
+      suministrosCondMap[el.dataset.condConf].conformidades = readTagInputValues(el.querySelector(".tag-input"));
+    });
     const renderCondBoxesUI = () => {
       if (!condBoxesWrap) return;
+      readCondConformidades();
       const sums = Array.from(selectedSuministrosSet);
       if (sums.length === 0) {
         condBoxesWrap.innerHTML = `
@@ -16309,6 +16653,10 @@
                 Condiciones de pago habituales
                 <input type="text" data-sum-cond-pago="${s}" value="${(cond.condicionesPago || '').replace(/"/g, '&quot;')}" placeholder="Ej: Confirming 60 días" style="height:34px;padding:0 8px;border-radius:5px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.78rem" />
               </label>
+            </div>
+            <div class="cond-conf" data-cond-conf="${s}">
+              <span>Cumplimientos solo para ${s}</span>
+              ${renderTagInputHTML({ key: `conf_${s}`, label: `Cumplimientos solo para ${s}`, placeholder: "Añadir cumplimiento", createLabel: "Añadir", suggest: () => getActiveConformidades().map(c => c.nombre) }, cond.conformidades || [])}
             </div>
           </div>
         `;
@@ -16460,6 +16808,7 @@
       const email = (form.get("email") || "").trim();
       const telefonos = form.getAll("telefono").map(t => String(t).trim()).filter(Boolean);
       const telefono = telefonos[0] || "";
+      const notasInternas = (form.get("notasInternas") || "").trim();
 
       if (tipo === "proveedor") {
         let suministros = Array.from(selectedSuministrosSet);
@@ -16468,6 +16817,7 @@
         if (!conformidades.length) conformidades = ["ISO 9001"];
 
         // Recoger condiciones por suministro
+        readCondConformidades();
         const finalCondMap = {};
         let firstLeadTime = "";
         let firstCondPago = "";
@@ -16483,7 +16833,9 @@
         if (isEdit && entityToEdit) {
           const prv = DIRECTORIO_PROVEEDORES.find(p => p.id === entityToEdit.id);
           if (prv) {
+            renameEntityInRecords("proveedor", prv.nombre, nombre);
             prv.nombre = nombre;
+            if (activeRole === "admin") prv.notasInternas = notasInternas;
             prv.cif = cif;
             prv.sede = sede;
             prv.email = email;
@@ -16499,8 +16851,9 @@
           }
         } else {
           const newPrv = {
-            id: `PRV-0${DIRECTORIO_PROVEEDORES.length + 1}`,
+            id: nextDirId(DIRECTORIO_PROVEEDORES, "PRV"),
             nombre,
+            notasInternas,
             cif,
             sede,
             suministros,
@@ -16526,7 +16879,9 @@
         if (isEdit && entityToEdit) {
           const cli = DIRECTORIO_CLIENTES.find(c => c.id === entityToEdit.id);
           if (cli) {
+            renameEntityInRecords("cliente", cli.nombre, nombre);
             cli.nombre = nombre;
+            if (activeRole === "admin") cli.notasInternas = notasInternas;
             cli.cif = cif;
             cli.sede = sede;
             cli.actividad = actividad;
@@ -16540,8 +16895,9 @@
           }
         } else {
           const newCli = {
-            id: `CLI-0${DIRECTORIO_CLIENTES.length + 1}`,
+            id: nextDirId(DIRECTORIO_CLIENTES, "CLI"),
             nombre,
+            notasInternas,
             cif,
             sede,
             actividad,
@@ -16670,6 +17026,16 @@
       return;
     }
 
+    // Altas, ediciones y bajas (van antes de data-go: los botones están dentro de filas que navegan)
+    const recordBtn = e.target.closest("[data-delete-dir],[data-sum-delete],[data-sum-edit],[data-sum-new]");
+    if (recordBtn) {
+      const d = recordBtn.dataset;
+      if (d.deleteDir) deleteDirEntity(d.deleteDir, d.id);
+      else if (d.sumDelete) deleteSuministro(d.sumDelete);
+      else openSuministroModal(SUMINISTROS.find(s => s.id === d.sumEdit) || null);
+      return;
+    }
+
     const go = e.target.closest("[data-go]");
     // En filas de Suministros, los enlaces internos (p. ej. el del expediente) siguen su propio href
     if (go && go.classList.contains("suministros-row") && e.target.closest("a[href]")) {
@@ -16731,12 +17097,11 @@
       if (idx === -1) return;
       const item = list[idx];
       const enUso = CATALOG_DEFS[kind].usage(item);
-      const aviso = enUso ? `\n\nLo usan ${enUso} proveedor(es); sus fichas lo conservarán como histórico.` : "";
-      if (!window.confirm(`¿Eliminar "${item.nombre}" del catálogo de ${CATALOG_DEFS[kind].title.toLowerCase()}?${aviso}`)) return;
-      list.splice(idx, 1);
-      saveCatalog(kind);
-      showToast(`"${item.nombre}" eliminado del catálogo`);
-      renderApp();
+      openDeleteRecordModal(kind, item, {
+        nombre: item.nombre,
+        extra: enUso ? `${enUso === 1 ? "Un proveedor lo tiene" : `${enUso} proveedores lo tienen`} en su ficha, que lo conservará. ` : "",
+        onDelete: () => { list.splice(list.indexOf(item), 1); saveCatalog(kind); }
+      });
       return;
     }
 
