@@ -2,6 +2,17 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-23 · Claude · rama `claude/project-thread-7cng7m` · Lotes 4 y 5: catálogos y lógica (v85 y v86)
+
+**Sin publicar en producción.** Notas de Flor (22 dic) y puntos funcionales de Ángel (23 dic). La versión solo de estética (v83, `claude/project-thread-b9q3ui`) no se toca.
+- **Lote 4 (v85):** crear, editar y eliminar en clientes, proveedores, productos, cumplimientos y suministros (no se borra lo que está en uso; se dice dónde). Suministros sueltos, sin estudio. Notas internas en clientes y proveedores. Cumplimientos por producto. Sugerencias en especificaciones.
+- **Lote 5 (v86), estudios:** cuatro estados comerciales en el listado y en su filtro; los convertidos salen del listado (se ven al filtrar por «Contratos o pedidos realizados» o al buscarlos). Persona que solicita. Se pueden añadir proveedores después de pedir cotizaciones. Documentación sin fases. Acciones pendientes al principio de la ficha y avisos como historial.
+- **Lote 5, convencional:** decisión de Guillermo: sin margen; SOFEIN ve el coste y escribe el precio. Una única oferta para todos los suministros, con servicios adicionales. La fase 2 se llama «Cotización» (`phaseNameFor`). Demo: `SFN-2026-R7C2` tiene ahora dos suministros (SUM-13 y SUM-14).
+- Invitación a dejar sugerencias, una sola vez, tras 10 minutos de uso.
+- Los servicios de la oferta van en el contrato comercial del primer suministro para que los contratos sumen lo mismo que la oferta.
+
+**Pendiente:** decidir si el tratamiento de la madera es suministro o servicio. Listados de Flor para «Detalle».
+
 ## 2026-12-22 · Claude · rama `claude/project-thread-7cng7m` · Reunión con Flor, lote 3: formulario de crear estudio (v84)
 
 **Sin publicar en producción.** Versión de prueba separada: parte de la v83 (`claude/project-thread-b9q3ui`), que sigue congelada para la revisión de Flor.
