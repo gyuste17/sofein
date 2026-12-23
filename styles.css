@@ -10762,7 +10762,7 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .servicios-rows:empty { display: none; }
 .dossier-servicios { display: grid; gap: 8px; }
 .dossier-servicios small { font-size: 0.74rem; color: var(--entity-muted); }
-.dossier-servicios-head .exp-v2-label { min-width: 0; flex-wrap: wrap; row-gap: 4px; white-space: normal; }
+.dossier-servicios-head .exp-v2-label { min-width: 0; flex-shrink: 1; flex-wrap: wrap; row-gap: 4px; white-space: normal; }
 .dossier-servicios-head .exp-v2-label > * { white-space: normal; }
 .dossier-servicios-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .conv-service-read span { min-width: 0; overflow-wrap: anywhere; }
