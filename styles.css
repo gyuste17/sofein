@@ -10756,7 +10756,7 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
 .conv-line-price small { padding-bottom: 11px; font-size: 0.76rem; color: var(--entity-muted); }
 .conv-line-price small.is-warning-text { color: var(--entity-warning); }
 .conv-services { display: grid; gap: 8px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--entity-line); border-radius: 10px; }
-.conv-services > .admin-quiet-button { justify-self: start; }
+.conv-service-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .conv-service-row { display: grid; grid-template-columns: minmax(0, 1fr) 160px auto; gap: 8px; align-items: center; }
 .conv-service-read { display: flex; justify-content: space-between; gap: 12px; font-size: 0.82rem; color: var(--entity-text); }
 .conv-offer-price small { font-size: 0.74rem; color: var(--entity-muted); }

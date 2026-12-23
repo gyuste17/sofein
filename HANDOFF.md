@@ -11,7 +11,9 @@ Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyect
 - Invitación a dejar sugerencias, una sola vez, tras 10 minutos de uso.
 - Los servicios de la oferta van en el contrato comercial del primer suministro para que los contratos sumen lo mismo que la oferta.
 
-**Pendiente:** decidir si el tratamiento de la madera es suministro o servicio. Listados de Flor para «Detalle».
+- **v87:** decisión de Guillermo: el tratamiento de la madera es un servicio añadido de la oferta, no un suministro. En la oferta convencional hay un botón propio si el estudio lleva madera (`esMadera`).
+
+**Pendiente:** servicios adicionales fuera de la oferta convencional (no convencional y expedientes creados desde cero). Listados de Flor para «Detalle».
 
 ## 2026-12-22 · Claude · rama `claude/project-thread-7cng7m` · Reunión con Flor, lote 3: formulario de crear estudio (v84)
 

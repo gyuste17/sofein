@@ -5559,6 +5559,10 @@
        <button class="admin-primary-button" type="button" data-switch-selector-step="oferta_cliente" ${ref}>${icon("file", 14)} ${of ? "Preparar nueva versión" : "Preparar oferta"}</button>`);
   }
 
+  // El tratamiento de la madera es un servicio de la oferta, no un suministro (Guillermo, 23 dic)
+  const SERVICIO_TRATAMIENTO = "Tratamiento de la madera";
+  const esMadera = sum => /madera/i.test([sum.tipo, sum.subtipo, sum.detalle, sum.descripcion].filter(Boolean).join(" "));
+
   // Formulario de SOFEIN: ve el coste de cada proveedor y escribe el precio al cliente. Una oferta para todo el estudio
   function renderConvOfertaForm(exp) {
     const last = getConvOferta(exp);
@@ -5566,6 +5570,7 @@
     const sums = getConvOfferSums(exp);
     const rows = sums.map(sum => ({ sum, quotes: getQuotesValidadas(ensureSuministroMatching(exp, sum)) }));
     const faltan = rows.filter(r => !r.quotes.length);
+    const ofrecerTratamiento = sums.some(esMadera) && !draft.servicios.some(x => /tratamiento/i.test(x.nombre));
     const lineHTML = ({ sum, quotes }) => {
       const head = `
         <div class="conv-line-head">
@@ -5607,15 +5612,18 @@
         <div class="conv-lines">${rows.map(lineHTML).join("")}</div>
 
         <div class="conv-services">
-          <div class="conv-line-head"><strong>Servicios adicionales</strong><small>Transporte, logística u otros que no necesitan cotización de un proveedor.</small></div>
+          <div class="conv-line-head"><strong>Servicios adicionales</strong><small>Transporte, logística, tratamiento de la madera u otros que no necesitan cotización de un proveedor.</small></div>
           ${draft.servicios.map((x, i) => `
             <div class="conv-service-row">
               <input class="create-exp-input" data-conv-serv-name="${i}" list="convServiciosList" maxlength="120" value="${escHTML(x.nombre)}" placeholder="Ej: Transporte a obra" aria-label="Servicio" />
               <input type="number" class="create-exp-input" min="0.01" step="0.01" inputmode="decimal" data-conv-serv-price="${i}" value="${x.precio ?? ""}" placeholder="Precio (€)" aria-label="Precio del servicio" />
               <button class="admin-quiet-button" type="button" data-conv-serv-del="${i}" aria-label="Quitar servicio">${icon("x", 13)}</button>
             </div>`).join("")}
-          <datalist id="convServiciosList">${["Transporte a obra", "Logística", "Descarga y acopio en obra", "Almacenaje", "Inspección en fábrica"].map(x => `<option value="${x}"></option>`).join("")}</datalist>
-          <button class="admin-quiet-button" type="button" id="convServAddBtn">${icon("plus", 13)} Añadir servicio</button>
+          <datalist id="convServiciosList">${["Transporte a obra", "Logística", SERVICIO_TRATAMIENTO, "Descarga y acopio en obra", "Almacenaje", "Inspección en fábrica"].map(x => `<option value="${x}"></option>`).join("")}</datalist>
+          <div class="conv-service-actions">
+            <button class="admin-quiet-button" type="button" data-conv-serv-add="">${icon("plus", 13)} Añadir servicio</button>
+            ${ofrecerTratamiento ? `<button class="admin-quiet-button" type="button" data-conv-serv-add="${SERVICIO_TRATAMIENTO}">${icon("plus", 13)} Añadir tratamiento de la madera</button>` : ""}
+          </div>
         </div>
 
         <div class="conv-offer-calc">
@@ -13760,11 +13768,12 @@
       convForm.querySelectorAll("[data-conv-serv-name]").forEach(i => i.addEventListener("input", () => { draft.servicios[i.dataset.convServName].nombre = i.value; }));
       convForm.querySelectorAll("[data-conv-serv-price]").forEach(i => i.addEventListener("input", () => { draft.servicios[i.dataset.convServPrice].precio = i.value; refresh(); }));
       convForm.querySelectorAll("[data-conv-serv-del]").forEach(b => b.addEventListener("click", () => { draft.servicios.splice(Number(b.dataset.convServDel), 1); renderApp(); }));
-      document.getElementById("convServAddBtn")?.addEventListener("click", () => {
-        draft.servicios.push({ nombre: "", precio: "" });
+      convForm.querySelectorAll("[data-conv-serv-add]").forEach(b => b.addEventListener("click", () => {
+        const nombre = b.dataset.convServAdd;
+        draft.servicios.push({ nombre, precio: "" });
         renderApp();
-        document.querySelector(`[data-conv-serv-name="${draft.servicios.length - 1}"]`)?.focus();
-      });
+        document.querySelector(`[data-conv-serv-${nombre ? "price" : "name"}="${draft.servicios.length - 1}"]`)?.focus();
+      }));
       refresh();
 
       document.getElementById("sendOfertaClienteBtn")?.addEventListener("click", () => {
