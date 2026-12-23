@@ -2,6 +2,36 @@
 
 Registro de relevo entre agentes. **Entradas nuevas arriba.** Reglas del proyecto en `AGENTS.md`.
 
+## 2026-12-23 · Claude · rama `claude/project-thread-7cng7m` · Lotes 4 y 5: catálogos y lógica (v85 y v86)
+
+**Sin publicar en producción.** Notas de Flor (22 dic) y puntos funcionales de Ángel (23 dic). La versión solo de estética (v83, `claude/project-thread-b9q3ui`) no se toca.
+- **Lote 4 (v85):** crear, editar y eliminar en clientes, proveedores, productos, cumplimientos y suministros (no se borra lo que está en uso; se dice dónde). Suministros sueltos, sin estudio. Notas internas en clientes y proveedores. Cumplimientos por producto. Sugerencias en especificaciones.
+- **Lote 5 (v86), estudios:** cuatro estados comerciales en el listado y en su filtro; los convertidos salen del listado (se ven al filtrar por «Contratos o pedidos realizados» o al buscarlos). Persona que solicita. Se pueden añadir proveedores después de pedir cotizaciones. Documentación sin fases. Acciones pendientes al principio de la ficha y avisos como historial.
+- **Lote 5, convencional:** decisión de Guillermo: sin margen; SOFEIN ve el coste y escribe el precio. Una única oferta para todos los suministros, con servicios adicionales. La fase 2 se llama «Cotización» (`phaseNameFor`). Demo: `SFN-2026-R7C2` tiene ahora dos suministros (SUM-13 y SUM-14).
+- Invitación a dejar sugerencias, una sola vez, tras 10 minutos de uso.
+- Los servicios de la oferta van en el contrato comercial del primer suministro para que los contratos sumen lo mismo que la oferta.
+
+- **v87:** decisión de Guillermo: el tratamiento de la madera es un servicio añadido de la oferta, no un suministro. En la oferta convencional hay un botón propio si el estudio lleva madera (`esMadera`).
+
+- **v88:** servicios adicionales en los expedientes creados desde cero, al crearlos y en su ficha (`exp.servicios`). Suman en el presupuesto; los ven SOFEIN y el cliente. En convencional, la ficha del expediente enseña los de la oferta aceptada.
+
+- **v89:** servicios en no convencional. Decisión de Guillermo: los cobra el proveedor (los pone en su cotización; van a la comparativa y al contrato). SOFEIN puede añadir desde la ficha los que cobre él, fuera de ese contrato. En expedientes desde cero no convencionales se elige quién cobra cada uno. Corregido: en móvil se perdía el primer toque en «Revisar y crear» al venir del campo de cantidad.
+
+**Pendiente:** listados de Flor para «Detalle».
+
+## 2026-12-22 · Claude · rama `claude/project-thread-7cng7m` · Reunión con Flor, lote 3: formulario de crear estudio (v84)
+
+**Sin publicar en producción.** Versión de prueba separada: parte de la v83 (`claude/project-thread-b9q3ui`), que sigue congelada para la revisión de Flor.
+- Tercer nivel «Detalle» (traviesas › madera › roble). Los valores viven en el catálogo de Productos (`detalles`, columna nueva), así que los listados de Flor se cargan ahí. Los actuales son ejemplos.
+- «Otros» siempre en el tipo; «Especial» y «+ Nuevo» siempre en el subtipo; «+ Nuevo» también en el detalle. Lo que añade SOFEIN entra al momento en el catálogo; lo que añade el cliente, cuando SOFEIN valida la solicitud (`nuevoEnCatalogo`).
+- Lotes plegables, con resumen en la cabecera y «Contraer todos». Si falta un dato obligatorio en uno contraído, se abre solo.
+- Notas internas por suministro (`notasInternas`, solo SOFEIN; se ven en la ficha y en el selector de proveedores). Varias notas al crear, cada una con su visibilidad: `exp.notas` pasa a ser una lista `{ texto, visibleTo }`.
+- Presupuesto fuera del estudio (crear, tarjetas, ficha y filtro). En Expedientes sigue; si viene de un estudio, es la suma de lo adjudicado.
+- Adjuntos sin límite de número. El campo de cantidad cambia de nombre y unidad con el tipo (`getUnidadInfo`): toneladas en balasto, unidades en el resto.
+- «Crear desde documento» también rellena el detalle; en un estudio ignora los precios y lo avisa.
+
+**Pendiente:** listados de Flor para «Detalle». Lotes 4 (catálogos) y 5 (lógica).
+
 ## 2026-12-22 · Claude · rama `claude/project-thread-b9q3ui` · Barra de estado también en Estudios (v83)
 
 **Sin publicar en producción.** Pedido por Guillermo.

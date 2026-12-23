@@ -29,17 +29,23 @@ const numero = v => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 
 const euros = n => n.toLocaleString("es-ES", { maximumFractionDigits: 2, useGrouping: "always" });
 const fechaIso = v => (/^\d{4}-\d{2}-\d{2}$/.test(v || "") && !Number.isNaN(Date.parse(v)) ? v : "");
 
-// { Traviesas: ["Hormigón", "Madera"], Placas: [] } saneado
+// { Traviesas: { Madera: ["Roble", "Caoba"] }, Placas: { "": [] } } saneado. La clave vacía es «sin subtipo»
 function leerCatalogo(raw) {
-  const catalogo = {};
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+  const esObjeto = v => v && typeof v === "object" && !Array.isArray(v);
+  const catalogo = Object.create(null);
+  if (esObjeto(raw)) {
     Object.keys(raw).slice(0, 60).forEach(k => {
       const tipo = texto(k, 80);
       if (!tipo) return;
-      catalogo[tipo] = (Array.isArray(raw[k]) ? raw[k] : []).slice(0, 60).map(s => texto(s, 80)).filter(Boolean);
+      catalogo[tipo] = Object.create(null);
+      if (!esObjeto(raw[k])) return;
+      Object.keys(raw[k]).slice(0, 60).forEach(sub => {
+        const detalles = Array.isArray(raw[k][sub]) ? raw[k][sub] : [];
+        catalogo[tipo][texto(sub, 80)] = detalles.slice(0, 60).map(d => texto(d, 80)).filter(Boolean);
+      });
     });
   }
-  if (!catalogo.Otros) catalogo.Otros = [];
+  if (!catalogo.Otros) catalogo.Otros = Object.create(null);
   return catalogo;
 }
 
@@ -57,6 +63,7 @@ function crearEsquema(tipos) {
       items: objeto({
         tipo: { type: "string", enum: tipos },
         subtipo: str("Uno de los subtipos del catálogo para ese tipo, o vacía."),
+        detalle: str("Uno de los detalles del catálogo para ese tipo y subtipo, o vacía."),
         cantidad: num("Cantidad numérica, sin separadores de miles."),
         unidad: str("Unidad de la cantidad: unidades, toneladas, m³, metros…"),
         fecha: str("Fecha de entrega pedida o acordada, AAAA-MM-DD. Vacía si no aparece."),
@@ -72,13 +79,17 @@ function crearEsquema(tipos) {
 }
 
 function crearInstrucciones(catalogo) {
-  const lista = Object.entries(catalogo).map(([t, subs]) => `- ${t}${subs.length ? `: ${subs.join(", ")}` : ""}`).join("\n");
+  const conDetalles = (nombre, detalles) => `${nombre}${detalles.length ? ` (detalles: ${detalles.join(", ")})` : ""}`;
+  const lista = Object.entries(catalogo).map(([tipo, subs]) => {
+    const nombres = Object.keys(subs).filter(Boolean).map(s => conDetalles(s, subs[s]));
+    return `- ${conDetalles(tipo, subs[""] || [])}${nombres.length ? `: ${nombres.join(", ")}` : ""}`;
+  }).join("\n");
   return `Extraes datos de documentos de compra de material ferroviario para rellenar un formulario. Respondes en español.
 
 Reglas:
 - Copia solo lo que el documento dice. No deduzcas ni inventes: si un dato no está, cadena vacía o null.
 - Un suministro por cada partida de material distinta. No conviertas en suministro el transporte, los subtotales ni el IVA.
-- "tipo" sale de este catálogo (después de los dos puntos, sus subtipos). Si el material no encaja, usa "Otros" y empieza las especificaciones con el nombre del material:
+- "tipo" sale de este catálogo (después de los dos puntos, sus subtipos; entre paréntesis, los detalles de cada uno). Si el material no encaja, usa "Otros" y empieza las especificaciones con el nombre del material:
 ${lista}
 - Las fechas del documento están en formato español (día/mes/año).
 - En los números españoles el punto separa miles y la coma decimales: 14.500 es catorce mil quinientos.
@@ -89,10 +100,11 @@ ${lista}
 }
 
 function limpiarRespuesta(datos, catalogo) {
-  const subtipoValido = (tipo, sub) => (catalogo[tipo] || []).find(s => s.toLowerCase() === sub.toLowerCase()) || "";
+  const buscar = (lista, valor) => lista.find(x => x && x.toLowerCase() === valor.toLowerCase()) || "";
   const calculados = [];
   const suministros = (Array.isArray(datos.suministros) ? datos.suministros : []).slice(0, MAX_SUMINISTROS).map(s => {
     const tipo = catalogo[s.tipo] ? s.tipo : "Otros";
+    const subtipo = buscar(Object.keys(catalogo[tipo]), texto(s.subtipo, 80));
     // El total se calcula aquí y no en la IA, que se equivoca multiplicando
     const cantidad = numero(s.cantidad);
     const precio = numero(s.precioUnitario);
@@ -102,7 +114,8 @@ function limpiarRespuesta(datos, catalogo) {
     else if (total && Math.abs(total - importe) > Math.max(1, total * 0.005)) calculados.push(`${tipo}: el importe leído (${euros(importe)} €) no coincide con cantidad por precio unitario (${euros(total)} €).`);
     return {
       tipo,
-      subtipo: subtipoValido(tipo, texto(s.subtipo, 80)),
+      subtipo,
+      detalle: buscar(catalogo[tipo][subtipo] || [], texto(s.detalle, 80)),
       cantidad,
       unidad: texto(s.unidad, 40),
       fecha: fechaIso(s.fecha),
@@ -118,7 +131,8 @@ function limpiarRespuesta(datos, catalogo) {
     destinatario: texto(datos.destinatario, 200),
     notas: texto(datos.notas, 3000),
     suministros,
-    dudas: [...calculados, ...(Array.isArray(datos.dudas) ? datos.dudas : []).map(d => texto(d, 300)).filter(Boolean).slice(0, 5)]
+    importes: calculados, // aparte: el estudio no recoge precios
+    dudas: (Array.isArray(datos.dudas) ? datos.dudas : []).map(d => texto(d, 300)).filter(Boolean).slice(0, 5)
   };
 }
 

@@ -10649,3 +10649,158 @@ a.admin-crumb:focus-visible, button.admin-crumb:focus-visible { outline: 2px sol
   .page-backdrop svg *, .is-bumped, .procurement-modal-backdrop, .procurement-modal, .suministro-item, .is-doc-filled { animation: none !important; }
   .admin-toast, .admin-primary-button, .admin-primary-button svg, .dossier-sum-card { transition: none !important; }
 }
+
+/* ============================================================
+   v84 · Crear estudio: detalle, valores nuevos, lotes plegables y varias notas
+   ============================================================ */
+.create-exp-card-head > #toggleLotesBtn { flex: none; margin-left: auto; }
+.create-exp-grid-3.is-even { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.create-exp-field { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.create-exp-field .create-exp-select, .create-exp-grid-3.is-even .create-exp-input, .create-exp-grid-3.is-even .create-exp-select { width: 100%; min-width: 0; box-sizing: border-box; }
+.create-exp-select:disabled { opacity: 0.6; cursor: not-allowed; }
+.create-especial-hint, .create-nuevo small { font-size: 0.72rem; color: var(--entity-muted); }
+.create-nuevo { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; }
+.create-nuevo small { grid-column: 1 / -1; }
+#toggleLotesBtn[hidden], .create-nuevo[hidden], .suministro-item-body[hidden] { display: none !important; }
+.suministro-item-body { display: flex; flex-direction: column; gap: 14px; }
+.suministro-item.is-collapsed { padding-block: 10px; }
+.suministro-item-top { gap: 8px; }
+.suministro-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--entity-text); font: inherit; text-align: left; cursor: pointer; }
+.suministro-toggle:focus-visible { outline: 2px solid var(--entity-accent); outline-offset: 2px; }
+.suministro-toggle > svg { flex: none; color: var(--entity-muted); transition: transform 0.18s ease; }
+.suministro-toggle:hover > svg { color: var(--entity-accent); }
+.is-collapsed .suministro-toggle > svg { transform: rotate(-90deg); }
+.suministro-toggle .suministro-item-title { flex: none; }
+.suministro-item-resumen { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.78rem; color: var(--entity-muted); }
+.suministro-item-top .suministro-remove-btn { flex: none; }
+.create-exp-textarea.is-short { min-height: 62px; }
+.create-notas-list { display: grid; gap: 8px; }
+.create-notas-list:empty { display: none; }
+.create-nota { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--entity-line); border-radius: 8px; background: var(--entity-panel-2); }
+.create-nota p { margin: 0; font-size: 0.82rem; line-height: 1.45; color: var(--entity-text); white-space: pre-line; overflow-wrap: anywhere; }
+.create-nota-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.create-nota-foot .create-exp-visibility { margin: 0 auto 0 0; }
+.create-nota-save { justify-self: start; }
+.dossier-exp-notes p { overflow-wrap: anywhere; }
+@media (max-width: 768px) {
+  .create-exp-grid-3.is-even { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .suministro-toggle { flex-wrap: wrap; row-gap: 2px; }
+  .suministro-item-resumen { flex-basis: 100%; white-space: normal; }
+  .suministro-item-top .suministro-remove-btn span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .suministro-toggle > svg { transition: none; } }
+
+/* ============================================================
+   v85 · Catálogos: altas, ediciones y bajas, notas internas y cumplimientos por producto
+   ============================================================ */
+.admin-quiet-button.is-danger:hover { color: var(--entity-danger, #dc2626); border-color: color-mix(in srgb, var(--entity-danger, #dc2626) 45%, transparent); }
+.nota-interna { position: relative; display: inline-flex; align-items: center; gap: 4px; width: fit-content; padding: 2px 7px; border-radius: 5px; background: color-mix(in srgb, var(--entity-warning) 13%, transparent); color: var(--entity-warning); font-size: 0.68rem; font-weight: 600; white-space: nowrap; cursor: help; }
+.nota-interna:focus-visible { outline: 2px solid var(--entity-accent); outline-offset: 2px; }
+.nota-interna-pop { position: absolute; z-index: 60; top: calc(100% + 6px); right: 0; display: none; width: min(260px, 70vw); padding: 10px 12px; border: 1px solid var(--entity-line); border-radius: 8px; background: var(--entity-panel); color: var(--entity-text); box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2); font-size: 0.76rem; font-weight: 400; line-height: 1.45; white-space: pre-line; text-align: left; }
+.nota-interna-pop small { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; color: var(--entity-muted); font-size: 0.66rem; }
+.nota-interna:is(:hover, :focus) .nota-interna-pop { display: block; }
+.b2b-dir-table .nota-interna-pop, .admin-client-card .nota-interna-pop, .selector-quote-card .nota-interna-pop { right: auto; left: 0; }
+.selector-provider-card:has(.nota-interna:is(:hover, :focus)) { z-index: 5; }
+.selector-conf-producto { display: grid; gap: 5px; margin-top: 8px; }
+.selector-conf-producto > span, .cond-conf > span { font-size: 0.7rem; font-weight: 600; color: var(--entity-muted); }
+.b2b-profile-hint { margin: 10px 0 0; font-size: 0.74rem; color: var(--entity-muted); }
+.cond-conf { display: grid; gap: 4px; }
+.delete-record-text { margin: 0; font-size: 0.84rem; line-height: 1.5; color: var(--entity-text); }
+.delete-record-uses { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.delete-record-uses a { display: grid; gap: 1px; padding: 8px 11px; border: 1px solid var(--entity-line); border-radius: 7px; background: var(--entity-panel-2); color: var(--entity-text); text-decoration: none; font-size: 0.8rem; }
+.delete-record-uses a:hover { border-color: var(--entity-accent); }
+.delete-record-uses span, .delete-record-uses .is-more { font-size: 0.74rem; color: var(--entity-muted); }
+.sum-modal-body { max-height: calc(88vh - 130px); overflow-y: auto; }
+.sum-modal-item.suministro-item { display: grid; gap: 14px; padding: 0; border: 0; background: none; animation: none; }
+.sum-modal-aviso { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 9px 12px; border-radius: 7px; background: var(--entity-panel-2); font-size: 0.78rem; line-height: 1.45; color: var(--entity-muted); }
+.sum-modal-aviso svg { flex: none; margin-top: 2px; }
+.create-exp-input:disabled { opacity: 0.65; cursor: not-allowed; }
+.suministro-sin-estudio { font-size: 0.74rem; color: var(--entity-muted); font-style: italic; }
+.suministro-manage { white-space: nowrap; text-align: right; }
+.suministro-manage .doc-tbl-icon-btn { display: inline-grid; }
+.spec-suggest { display: grid; gap: 2px; padding: 6px; border: 1px solid var(--entity-line); border-radius: 8px; background: var(--entity-panel); }
+.spec-suggest small { padding: 2px 8px; font-size: 0.68rem; font-weight: 600; color: var(--entity-muted); }
+.spec-suggest button { padding: 7px 8px; border: 0; border-radius: 5px; background: none; color: var(--entity-text); font: inherit; font-size: 0.78rem; font-weight: 400; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.spec-suggest button:is(:hover, :focus-visible) { background: var(--entity-panel-2); outline: none; color: var(--entity-accent); }
+.dir-name { display: grid; gap: 3px; min-width: 0; }
+.suministros-table .suministro-manage, .suministros-table .suministro-manage-th { position: sticky; right: 0; z-index: 2; background: var(--entity-panel); box-shadow: -8px 0 12px -10px rgba(0, 0, 0, 0.3); }
+.suministros-table .suministro-manage-th { z-index: 3; min-width: 78px; background: var(--entity-panel-2); text-align: right; vertical-align: top; }
+@media (min-width: 1200px) {
+  .b2b-dir-table:not(.catalog-table) th { padding-inline: 5px; letter-spacing: 0; }
+  .b2b-dir-table:not(.catalog-table) td { padding-inline: 6px; }
+}
+@media (max-width: 1480px) { .b2b-dir-table-wrap { overflow-x: auto; } }
+
+/* ============================================================
+   v86 · Estados del estudio, acciones pendientes arriba y oferta única con precios a mano
+   ============================================================ */
+.exp-v2-phase-name small { font-weight: 500; opacity: 0.85; }
+.exp-v2-sub { display: block; font-size: 0.72rem; font-weight: 400; color: var(--entity-muted); }
+.dossier-pending-inline.is-top { margin: 12px 0 4px; padding: 12px 14px; border: 1px solid var(--entity-line-strong); border-left: 3px solid var(--entity-accent); border-radius: 8px; background: var(--entity-panel-2); }
+.dossier-pending-inline.is-top .exp-v2-label { font-size: 0.78rem; font-weight: 700; color: var(--entity-text); }
+.dossier-pending-inline.is-top li { font-size: 0.84rem; }
+.dossier-avisos-hint { display: flex; align-items: flex-start; gap: 7px; margin: 0 0 12px; font-size: 0.78rem; line-height: 1.45; color: var(--entity-muted); }
+.dossier-avisos-hint svg { flex: none; margin-top: 2px; }
+.conv-lines { display: grid; gap: 12px; }
+.conv-line { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--entity-line); border-radius: 10px; min-width: 0; }
+.conv-line.is-missing { border-style: dashed; }
+.conv-line-head { display: grid; gap: 2px; min-width: 0; }
+.conv-line-head strong { font-size: 0.86rem; color: var(--entity-text); }
+.conv-line-head small { font-size: 0.75rem; color: var(--entity-muted); overflow-wrap: anywhere; }
+.conv-line-missing { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 0.8rem; color: var(--entity-muted); }
+.conv-line-missing span { display: inline-flex; align-items: center; gap: 6px; }
+.conv-line-price { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+.conv-line-price .create-exp-label { width: 220px; margin: 0; }
+.conv-line-price small { padding-bottom: 11px; font-size: 0.76rem; color: var(--entity-muted); }
+.conv-line-price small.is-warning-text { color: var(--entity-warning); }
+.conv-services { display: grid; gap: 8px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--entity-line); border-radius: 10px; }
+.conv-service-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.conv-service-row { display: grid; grid-template-columns: minmax(0, 1fr) 160px auto; gap: 8px; align-items: center; }
+.servicios-rows, .servicios-read { display: grid; gap: 8px; }
+.servicios-rows:empty { display: none; }
+.dossier-servicios { display: grid; gap: 8px; }
+.dossier-servicios small { font-size: 0.74rem; color: var(--entity-muted); }
+.dossier-servicios-head .exp-v2-label { min-width: 0; flex-wrap: wrap; row-gap: 4px; white-space: normal; }
+.dossier-servicios-head .exp-v2-label > * { white-space: normal; }
+.dossier-servicios-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.conv-service-read span { min-width: 0; overflow-wrap: anywhere; }
+.conv-service-read strong { white-space: nowrap; }
+.conv-service-row.has-cobra { grid-template-columns: minmax(0, 1fr) minmax(0, 240px) 140px auto; }
+.conv-services.is-conv .conv-service-row { grid-template-columns: minmax(0, 1fr) 160px auto; }
+.conv-services.is-conv [data-servicio-cobra] { display: none; }
+.quote-services { margin-bottom: 16px; }
+.quote-services-total { margin: 8px 0 0; font-size: 0.84rem; font-weight: 700; color: var(--entity-text); }
+.quote-services-total:empty { display: none; }
+.conv-service-read { display: flex; justify-content: space-between; gap: 12px; font-size: 0.82rem; color: var(--entity-text); }
+.conv-offer-price small { font-size: 0.74rem; color: var(--entity-muted); }
+.conv-total-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--entity-line); font-size: 0.82rem; color: var(--entity-muted); }
+.conv-total-row strong { font-size: 1.2rem; }
+.conv-total-row small { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem; }
+.selector-add-prv { margin: 12px 0; }
+.selector-add-prv > summary { width: fit-content; list-style: none; cursor: pointer; }
+.selector-add-prv > summary::-webkit-details-marker { display: none; }
+.selector-add-prv-body { display: grid; gap: 12px; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--entity-line); border-radius: 10px; background: var(--entity-panel); }
+.selector-add-prv-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 6px; max-height: 280px; overflow-y: auto; }
+.selector-add-prv-row { display: flex; align-items: flex-start; gap: 9px; padding: 8px 10px; border: 1px solid var(--entity-line); border-radius: 8px; cursor: pointer; }
+.selector-add-prv-row:has(input:checked) { border-color: var(--entity-accent); background: color-mix(in srgb, var(--entity-accent) 6%, transparent); }
+.selector-add-prv-row input { flex: none; margin-top: 3px; }
+.selector-add-prv-row span { display: grid; gap: 1px; min-width: 0; }
+.selector-add-prv-row strong { font-size: 0.8rem; color: var(--entity-text); }
+.selector-add-prv-row small { font-size: 0.72rem; color: var(--entity-muted); }
+.selector-add-prv-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.selector-add-prv-foot a { font-size: 0.78rem; color: var(--entity-accent); }
+.sug-invite { position: fixed; z-index: 70; right: 24px; bottom: 24px; width: min(360px, calc(100% - 32px)); display: grid; gap: 12px; padding: 16px; border: 1px solid var(--entity-line-strong); border-radius: 12px; background: var(--entity-panel); box-shadow: var(--entity-shadow); animation: item-enter 0.36s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.sug-invite strong { font-size: 0.9rem; color: var(--entity-text); }
+.sug-invite p { margin: 4px 0 0; font-size: 0.8rem; line-height: 1.45; color: var(--entity-muted); }
+.sug-invite-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .conv-service-row, .conv-service-row.has-cobra, .conv-services.is-conv .conv-service-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .conv-service-row [data-conv-serv-name], .conv-service-row [data-servicio-cobra] { grid-column: 1 / -1; }
+  .conv-line-price .create-exp-label { width: 100%; }
+  .conv-total-row small { margin-left: 0; }
+  .sug-invite { right: 16px; bottom: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .sug-invite { animation: none; } }
+.exp-v2-card .exp-v2-top .exp-v2-code { white-space: nowrap; }

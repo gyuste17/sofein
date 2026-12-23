@@ -317,6 +317,7 @@
       subtipo: "2 suministros (Carril laminado 54E1 y Aparatos de dilatación)",
       unidades: "1.200 t carril 54E1 + 24 parejas aparatos",
       cliente: "Metro de Bilbao",
+      solicitante: { nombre: "Leire Aguirre Mendia", cargo: "Oficina técnica", email: "" },
       destinatarioFinal: "Consorcio de Transportes de Bizkaia (Línea 4)",
       proveedor: "Norte Vía Industrial, S.A.",
       presupuestoTotal: "1.140.000 €",
@@ -808,12 +809,14 @@
       tituloGenerico: "Sujeciones elásticas — Variante de Pancorbo",
       producto: "Sujeciones elásticas — Variante de Pancorbo",
       tipoMaterial: "Clips — Superestructura",
-      subtipo: "1 suministro (Sujeciones elásticas tipo W)",
-      unidades: "18.000 uds",
+      subtipo: "2 suministros (Sujeciones elásticas tipo W y placas de asiento)",
+      numSuministros: 2,
+      unidades: "18.000 uds + 9.000 uds",
       cliente: cliR7,
+      solicitante: { nombre: "Iker Zubiri Etxeberria", cargo: "Jefe de obra", email: "i.zubiri@infranorte.es" },
       destinatarioFinal: destR7,
       proveedor: "Por determinar",
-      presupuestoTotal: "96.000 €",
+      presupuestoTotal: "168.000 €",
       proximaEntregaFecha: "15 feb 2027",
       proximaEntregaDiff: "En plazo",
       proximaEntregaTone: "ontime",
@@ -851,6 +854,26 @@
       fechaEntrega: "15 feb 2027",
       fechaEntregaIso: "2027-02-15",
       estado: "activo"
+    }, {
+      id: "SUM-14",
+      num: "02",
+      tipo: "Placas",
+      descripcion: "Placas de asiento elásticas para carril 54E1",
+      unidades: "9.000",
+      unidadesNum: 9000,
+      presupuesto: "72.000 €",
+      expId: "SFN-2026-R7C2",
+      proveedor: "Por determinar",
+      cliente: cliR7,
+      destino: destR7,
+      ano: 2026,
+      faseActual: 1,
+      faseNombre: `${PHASES[1].num}. ${PHASES[1].name}`,
+      accionesPendientes: 0,
+      accionesPendientesRol: { admin: 0, cliente: 1, proveedor: 0 },
+      fechaEntrega: "22 feb 2027",
+      fechaEntregaIso: "2027-02-22",
+      estado: "activo"
     });
   })();
 
@@ -864,15 +887,16 @@
   };
 
   const PRODUCTO_TIPOS = ["Traviesas", "Placas", "Tirafondos", "Clips", "Balasto", "Otros"];
+  // «detalles»: tercer nivel (traviesas › madera › roble). Son ejemplos hasta tener los listados de Flor
   const DEFAULT_CATALOGO_PRODUCTOS = [
-    { id: "PRD-01", tipo: "Traviesas", subtipo: "Hormigón", norma: "EN 13230", activo: true },
-    { id: "PRD-02", tipo: "Traviesas", subtipo: "Madera", norma: "UNE-EN 13145", activo: true },
+    { id: "PRD-01", tipo: "Traviesas", subtipo: "Hormigón", detalles: ["Monobloque", "Bibloque"], norma: "EN 13230", activo: true },
+    { id: "PRD-02", tipo: "Traviesas", subtipo: "Madera", detalles: ["Roble", "Caoba"], norma: "UNE-EN 13145", activo: true },
     { id: "PRD-03", tipo: "Placas", subtipo: "", norma: "EN 13481-2", activo: true },
     { id: "PRD-04", tipo: "Tirafondos", subtipo: "", norma: "EN 13481", activo: true },
     { id: "PRD-05", tipo: "Clips", subtipo: "", norma: "EN 13481", activo: true },
     { id: "PRD-06", tipo: "Balasto", subtipo: "", norma: "UNE-EN 13450", activo: true },
     { id: "PRD-07", tipo: "Otros", subtipo: "", norma: "", activo: true }
-  ].map(p => ({ ...p, nombre: p.subtipo ? `${p.tipo} · ${p.subtipo}` : p.tipo, etiqueta: p.tipo }));
+  ].map(p => ({ ...p, nombre: p.subtipo ? `${p.tipo} · ${p.subtipo}` : p.tipo, etiqueta: p.tipo, detalles: p.detalles || [] }));
 
   const DEFAULT_CATALOGO_CONFORMIDADES = [
     { id: "CNF-01", nombre: "ISO 9001", tipo: "Sistema de gestión", emisor: "ENAC / AENOR", ambito: "Gestión de la calidad", activo: true },
@@ -912,6 +936,13 @@
     conformidades: loadCatalog("conformidades", DEFAULT_CATALOGO_CONFORMIDADES)
   };
 
+  // Catálogos guardados antes de existir «Detalle»: se completan con los valores por defecto
+  CATALOGOS.productos.forEach(p => {
+    if (Array.isArray(p.detalles)) return;
+    const def = DEFAULT_CATALOGO_PRODUCTOS.find(d => d.tipo === p.tipo && d.subtipo === (p.subtipo || ""));
+    p.detalles = def ? [...def.detalles] : [];
+  });
+
   function saveCatalog(kind) {
     try {
       localStorage.setItem(CATALOG_STORAGE_KEYS[kind], JSON.stringify(CATALOGOS[kind]));
@@ -923,21 +954,79 @@
 
   const escHTML = str => String(str ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 
-  // Opciones del selector "Tipo de Suministro" del constructor de expedientes
-  // Subgrupo del suministro (vídeo de Flor): subtipos del catálogo de Productos para el tipo elegido
+  /* ---------- Tipo › subtipo › detalle del suministro (formularios de creación) ---------- */
+  const OPT_NUEVO = "__nuevo";
+  const SUBTIPO_ESPECIAL = "Especial";
+  const sameText = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+  const prodTipo = p => p.tipo || p.etiqueta || p.nombre;
+  const prodSubtipo = p => { const x = (p.subtipo || "").trim(); return x === "-" ? "" : x; };
+  const uniqueTexts = list => list.filter((x, i) => x && list.findIndex(y => sameText(x, y)) === i);
+  const productoLabel = ({ tipo, subtipo, detalle }) => [tipo, subtipo, detalle].filter(Boolean).join(" › ");
+
+  // Valores nuevos que escribe el cliente: valen para su solicitud y entran en el catálogo cuando SOFEIN la valida
+  let createNuevos = [];
+  const getProductosForm = () => [...getActiveProductos(), ...createNuevos];
+  const getSubtipos = tipo => uniqueTexts(getProductosForm().filter(p => sameText(prodTipo(p), tipo)).map(prodSubtipo)).filter(x => !sameText(x, SUBTIPO_ESPECIAL));
+  const getDetalles = (tipo, subtipo) => uniqueTexts(getProductosForm()
+    .filter(p => sameText(prodTipo(p), tipo) && sameText(prodSubtipo(p), subtipo))
+    .flatMap(p => p.detalles || []));
+
+  const optionHTML = (value, label = value) => `<option value="${escHTML(value)}">${escHTML(label)}</option>`;
+  // «Otros» está siempre en el tipo; «Especial» y «Nuevo», siempre en el subtipo
+  function renderProductoOptions() {
+    const tipos = uniqueTexts(getActiveProductos().map(prodTipo)).filter(t => !sameText(t, "Otros"));
+    return [...tipos, "Otros"].map(t => optionHTML(t)).join("");
+  }
   function renderSubtipoOptions(tipo) {
-    const subs = [...new Set(getActiveProductos()
-      .filter(p => (p.tipo || p.etiqueta || p.nombre) === tipo)
-      .map(p => (p.subtipo || "").trim())
-      .filter(x => x && x !== "-"))];
-    if (!subs.length) return `<option value="">Sin subtipos en el catálogo</option>`;
-    return `<option value="">Elige el subtipo…</option>` + subs.map(x => `<option value="${escHTML(x)}">${escHTML(x)}</option>`).join("");
+    const subs = getSubtipos(tipo);
+    return optionHTML("", subs.length ? "Elige el subtipo…" : "Sin subtipo") + [...subs, SUBTIPO_ESPECIAL].map(x => optionHTML(x)).join("") + optionHTML(OPT_NUEVO, "+ Nuevo subtipo…");
+  }
+  function renderDetalleOptions(tipo, subtipo) {
+    if (!subtipo && getSubtipos(tipo).length) return optionHTML("", "Elige antes el subtipo");
+    const dets = getDetalles(tipo, subtipo);
+    return optionHTML("", dets.length ? "Elige el detalle…" : "Sin detalle") + dets.map(x => optionHTML(x)).join("") + optionHTML(OPT_NUEVO, "+ Nuevo detalle…");
   }
 
-  function renderProductoOptions() {
-    const tipos = [...new Set(getActiveProductos().map(p => p.tipo || p.etiqueta || p.nombre))];
-    if (!tipos.length) return `<option value="Otros">Otros</option>`;
-    return tipos.map(t => `<option value="${escHTML(t)}">${escHTML(t)}</option>`).join("");
+  // Alta de un subtipo o detalle desde un formulario: reutiliza la fila del catálogo si ya existe
+  function addProductoToCatalog(tipo, subtipo = "", detalle = "") {
+    const list = CATALOGOS.productos;
+    let item = list.find(p => sameText(prodTipo(p), tipo) && sameText(prodSubtipo(p), subtipo));
+    if (!item) {
+      item = { id: nextCatalogId("productos"), tipo, subtipo, detalles: [], norma: "", activo: true, nombre: subtipo ? `${tipo} · ${subtipo}` : tipo, etiqueta: tipo };
+      const last = list.map(prodTipo).lastIndexOf(tipo);
+      list.splice(last < 0 ? list.length : last + 1, 0, item);
+    }
+    item.activo = true;
+    if (detalle && !(item.detalles || []).some(d => sameText(d, detalle))) item.detalles = [...(item.detalles || []), detalle];
+    saveCatalog("productos");
+  }
+
+  // Unidad habitual de cada tipo: da nombre al campo de cantidad y completa los números sin unidad
+  function getUnidadInfo(tipo = "") {
+    if (/balasto|carril/i.test(tipo)) return { label: "Toneladas", unidad: "toneladas", ejemplo: "2.500 toneladas" };
+    if (sameText(tipo, "Otros")) return { label: "Cantidad y unidad", unidad: "unidades", ejemplo: "120 unidades, 30 m³…" };
+    return { label: "Unidades", unidad: "unidades", ejemplo: "14.500 unidades" };
+  }
+  // «14.500» → «14.500 unidades» (o toneladas); si ya lleva unidad, se respeta
+  function cantidadTexto(cantidad, tipo) {
+    const txt = String(cantidad || "").trim();
+    if (!/^\d[\d.,\s]*$/.test(txt)) return txt;
+    return `${/^\d+(,\d{1,3})?$/.test(txt) ? fmtNumEs(Number(txt.replace(",", ".")), 0, 3) : txt} ${getUnidadInfo(tipo).unidad}`;
+  }
+  // Primer número del texto, en formato español: «2.500,5 m3» → 2500.5
+  function parseCantidad(cantidad) {
+    const m = String(cantidad || "").match(/\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?/);
+    if (!m) return 0;
+    const esMiles = /^\d{1,3}(\.\d{3})+/.test(m[0]);
+    return Number((esMiles ? m[0].replace(/\./g, "") : m[0]).replace(",", ".")) || 0;
+  }
+
+  // Notas del estudio o expediente: varias, cada una con quién la ve
+  const getExpNotas = (exp, role = "admin") => (Array.isArray(exp.notas) ? exp.notas : [])
+    .filter(n => role === "admin" || n.visibleTo.includes(role));
+  function notaVisibilityText(visibleTo) {
+    const otros = visibleTo.filter(r => r !== "admin");
+    return otros.length ? ["SOFEIN", ...otros].join(", ") : "solo SOFEIN (interna)";
   }
 
   /* ---------- Avisos Categorizados (Apuntes 06 — Inbox Central) ---------- */
@@ -1041,6 +1130,8 @@
       homologado: true,
       homologaciones: ["Adif NAV-2026", "AENOR EN 13230", "Certificado CE"],
       conformidades: ["ISO 9001", "ISO 14001", "AENOR EN 13230", "Adif NAV-2026"],
+      suministrosCondiciones: { clips: { leadTime: "35 días", condicionesPago: "60 días confirmada", conformidades: ["EN 13481"] } },
+      notasInternas: "Muy fiables en plazo. Para volúmenes grandes, pedir el calendario de fabricación por semanas.",
       leadTimeMedio: "42 días",
       precioEstimado: "32 - 35 €/ud",
       condicionesPago: "60 días confirmada",
@@ -1518,7 +1609,7 @@
   let pendingOpenMediation = null;
   let selectorSumParam = null;   // ?sum= del selector de proveedores
   let selectorViewStep = null;   // paso consultado en el selector (null = el paso en curso)
-  let lastSelectorSumId = null;
+  let lastSelectorSumId = null; // suministro y perfil con los que se abrió el selector
   // Historial de actividad: se sigue registrando todo, pero la pestaña está oculta hasta diseñar el backoffice (decisión 29/10)
   const SHOW_HISTORY_TAB = false;
   let historyPhaseFilter = "all"; // "all" | "0".."3"
@@ -1861,7 +1952,7 @@
             case "sede": return esc(p.sede);
             case "suministros": return esc(getGenericSuministrosList(p.suministros || [p.materiales]).join(", "));
             case "activos": return esc(getProveedorActiveExpedientes(p.nombre).map(e => e.id).join(", "));
-            case "conformidades": return esc((p.conformidades || p.homologaciones || []).join(", "));
+            case "conformidades": return esc(getAllConformidades(p).join(", "));
             case "contacto": return esc([p.email || p.contacto, ...getTelefonos(p)].filter(Boolean).join(" | "));
             default: return esc(p[colId] || "");
           }
@@ -2119,6 +2210,8 @@
   let lastAppliedTabHash = null;
   let lastAppliedPhaseHash = null;
   let lastAppliedDirHash = null;
+  let lastAppliedPasoHash = null;
+  let pendingSelectorStep = null; // paso del selector pedido en el enlace (?paso=oferta)
 
   const SHORT_PHASE_NAMES = [
     "Alcance",
@@ -2127,6 +2220,10 @@
     "Gestión del pedido",
     "Finalización"
   ];
+  // En el proceso convencional la segunda fase es de cotización: el cliente no elige proveedores
+  const phaseNameFor = (exp, idx, short = false) => (idx === 1 && isConvencional(exp)
+    ? "Cotización"
+    : (short ? SHORT_PHASE_NAMES[idx] : "") || PHASES[idx]?.name || "En curso");
   const EXP_GENERIC_META = {
     "SFN-2026-H6T4": {
       tituloGenerico: "Superestructura y armamento de vía — Ramal Factoría VW",
@@ -2332,12 +2429,14 @@
     return all;
   }
 
+  // Convencional: en el Estudio no hay documentación del proveedor (sus ofertas están en la cotización)
+  const isDocOculto = (exp, del, phaseIdx) => isConvencional(exp) && phaseIdx < CONTRACT_PHASE && /proveedor/i.test(del.owner || "");
   // Entregables de las fases ya alcanzadas (las futuras aún no son accionables)
   function getReachedDeliverables(exp) {
     const out = [];
     const from = exp._page === "expediente" ? EXP_FIRST_PHASE : 0;
     Object.keys(exp.deliverables || {}).forEach(k => {
-      if (Number(k) >= from && Number(k) <= exp.faseActual) out.push(...(exp.deliverables[k] || []));
+      if (Number(k) >= from && Number(k) <= exp.faseActual) out.push(...(exp.deliverables[k] || []).filter(d => !isDocOculto(exp, d, Number(k))));
     });
     return out;
   }
@@ -2359,6 +2458,8 @@
     const sel = s => `#${role}/selector/${exp.id}?sum=${s.id}`;
     const docsOf = owner => getReachedDeliverables(exp).filter(d => d.owner === owner);
     const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+    // Convencional: la oferta es única para todo el estudio, así que da una sola acción y no una por suministro
+    const addOferta = (label, s, extra = "") => { if (!out.some(a => a.label === label)) out.push({ label, go: sel(s) + extra }); };
     if (role === "cliente") {
       if (confirmPending) out.push({ label: `Confirmar el ${page === "estudio" ? "estudio" : "expediente"} que ha creado SOFEIN`, go: base });
       regs.filter(i => !i.adendaId && !i.firmaCliente && i.firmaSofein)
@@ -2369,7 +2470,7 @@
         const m = (s.faseActual ?? 0) === 1 ? ensureSuministroMatching(exp, s) : s.matching; if (!m) return;
         if (m.faseSelector === "seleccion_cliente" && !m.seleccionClienteEnviada) out.push({ label: `Elegir a qué proveedores pedir oferta (${s.id})`, go: sel(s) });
         if (m.faseSelector === "comparativa" && !m.adjudicacionConfirmadaCliente) out.push({ label: `Comparar ofertas y elegir proveedor (${s.id})`, go: sel(s) });
-        if (m.faseSelector === "oferta_cliente" && (getOfertaVigente(m) || {}).estado === "enviada") out.push({ label: `Revisar la oferta de SOFEIN (${s.id})`, go: sel(s) });
+        if (m.faseSelector === "oferta_cliente" && (getOfertaVigente(m) || {}).estado === "enviada") addOferta("Revisar y responder a la oferta de SOFEIN", s);
       });
       if (inExp) sums.forEach(s => {
         if (s.acta && s.acta.estado === "emitida") out.push({ label: `Validar el acta de recepción ${s.acta.codigo} (${s.id})`, go: `${base}?sumId=${s.id}` });
@@ -2425,21 +2526,22 @@
       const m = (s.faseActual ?? 0) === 1 ? ensureSuministroMatching(exp, s) : s.matching;
       if ((s.faseActual ?? exp.faseActual) !== 1 || s.estado !== "activo" && s.estado) return;
       const conv = isConvencional(exp);
-      const of = conv ? getOfertaVigente(m) : null;
+      const of = conv ? getConvOferta(exp) : null;
       if (!m || m.faseSelector === "preseleccion") out.push({ label: conv ? `Buscar proveedores y pedir cotización (${s.id})` : `Buscar y preseleccionar proveedores (${s.id})`, go: m ? sel(s) : base });
       else if (m.faseSelector === "seleccion_cliente" && (m.proveedoresPropios || []).some(x => x.estado === "pendiente")) out.push({ label: `El cliente propone un proveedor propio: inclúyelo o descártalo (${s.id})`, go: sel(s) });
-      else if (m.faseSelector === "peticion_cotizaciones") out.push({ label: conv ? `Validar ofertas y enviar la oferta de SOFEIN al cliente (${s.id})` : `Revisar y validar las ofertas recibidas (${s.id})`, go: sel(s) });
-      else if (m.faseSelector === "oferta_cliente" && of && of.estado === "cambios") out.push({ label: `El cliente pide cambios en la oferta: preparar la versión ${of.v + 1} (${s.id})`, go: sel(s) });
-      else if (m.faseSelector === "oferta_cliente" && of && of.estado === "aceptada") out.push({ label: `Oferta aceptada: validar y pasar a Contrato (${s.id})`, go: sel(s) });
+      else if (conv && m.faseSelector === "peticion_cotizaciones" && getQuotesValidadas(m).length) { if (getConvOfferSums(exp).every(x => getQuotesValidadas(ensureSuministroMatching(exp, x)).length)) addOferta("Poner los precios y enviar la oferta al cliente", s, "&paso=oferta"); }
+      else if (m.faseSelector === "peticion_cotizaciones") out.push({ label: `Revisar y validar las ofertas recibidas (${s.id})`, go: sel(s) });
+      else if (m.faseSelector === "oferta_cliente" && of && of.estado === "cambios") addOferta(`El cliente pide cambios en la oferta: preparar la versión ${of.v + 1}`, s);
+      else if (m.faseSelector === "oferta_cliente" && of && of.estado === "aceptada") addOferta("Oferta aceptada: validar y pasar a Contrato", s);
       else if (m.faseSelector === "comparativa" && Object.values(m.mejoras || {}).some(x => x.estado === "pendiente_sofein")) out.push({ label: `El cliente pide mejorar una oferta: valídalo o recházalo (${s.id})`, go: sel(s) });
       else if (m.faseSelector === "comparativa" && m.adjudicacionConfirmadaCliente) out.push({ label: `Validar la adjudicación elegida por el cliente (${s.id})`, go: sel(s) });
-      else if (m.faseSelector === "adjudicado") out.push({ label: `Completar la fase de Proveedores y pasar al Contrato (${s.id})`, go: `${base}?sumId=${s.id}` });
+      else if (m.faseSelector === "adjudicado") out.push({ label: `Completar la fase de ${phaseNameFor(exp, 1)} y pasar al Contrato (${s.id})`, go: `${base}?sumId=${s.id}` });
     });
     if (!out.length) sums.forEach(s => {
       const n = (s.accionesPendientesRol && s.accionesPendientesRol.admin) || 0;
-      if (n > 0 && s.estado !== "cerrado" && s.estado !== "finalizado") out.push({ label: `${plural(n, "acción pendiente", "acciones pendientes")} en ${s.id} (${s.tipo}, fase ${PHASES[Math.min(s.faseActual ?? 0, PHASES.length - 1)].name})`, go: `${base}?sumId=${s.id}` });
+      if (n > 0 && s.estado !== "cerrado" && s.estado !== "finalizado") out.push({ label: `${plural(n, "acción pendiente", "acciones pendientes")} en ${s.id} (${s.tipo}, fase ${phaseNameFor(exp, Math.min(s.faseActual ?? 0, PHASES.length - 1))})`, go: `${base}?sumId=${s.id}` });
     });
-    if (!out.length && exp.faseActual === 1 && !sums.length) out.push({ label: "Completar la fase de Proveedores", go: base });
+    if (!out.length && exp.faseActual === 1 && !sums.length) out.push({ label: `Completar la fase de ${phaseNameFor(exp, 1)}`, go: base });
     return out;
   }
 
@@ -2541,7 +2643,7 @@
         <div class="acta-head">
           <div>
             <span class="reg-section-label">${icon("file", 13)} Acta de recepción · ${escHTML(a.codigo)}</span>
-            <p>Emitida por SOFEIN el ${escHTML(a.fecha)} · ${escHTML(sum.id)} ${escHTML(sum.tipo)} · ${escHTML(a.unidades)} uds${a.fechaEntrega ? ` · entregado ${escHTML(a.fechaEntrega)}` : ""}</p>
+            <p>Emitida por SOFEIN el ${escHTML(a.fecha)} · ${escHTML(sum.id)} ${escHTML(sum.tipo)} · ${escHTML(cantidadTexto(a.unidades, sum.tipo))}${a.fechaEntrega ? ` · entregado ${escHTML(a.fechaEntrega)}` : ""}</p>
           </div>
           ${a.estado === "validada"
             ? `<span class="entity-status complete"><i></i>Validada por el cliente${a.validadaFecha ? ` · ${escHTML(a.validadaFecha)}` : ""}</span>`
@@ -2666,6 +2768,29 @@
     else if (phase === CONTRACT_PHASE) cur = areSumContratosFirmados(exp, sum) ? last : last - 1;
     return { states, cur, done: cur === last };
   }
+  /* Estado comercial del Estudio (4 estados), para el listado: también sale solo de los datos. */
+  const STUDY_STATES = [
+    { name: "Solicitado", short: "Solicitado" },
+    { name: "Ofertas emitidas", short: "Ofertas emitidas" },
+    { name: "Ofertas aceptadas", short: "Ofertas aceptadas" },
+    { name: "Contratos o pedidos realizados", short: "Contratos realizados" }
+  ];
+  function getStudyStateIdx(exp, sum) {
+    const phase = sum.faseActual ?? 0;
+    if (phase > CONTRACT_PHASE) return 3;
+    if (phase === CONTRACT_PHASE) return areSumContratosFirmados(exp, sum) ? 3 : 2;
+    if (phase < 1) return 0;
+    const m = ensureSuministroMatching(exp, sum) || {};
+    if (m.faseSelector === "adjudicado" || m.adjudicacionConfirmadaCliente) return 2;
+    return m.faseSelector === "comparativa" || m.faseSelector === "oferta_cliente" ? 1 : 0;
+  }
+  // El listado enseña el estado más avanzado de los suministros y cuántos han llegado a él
+  function getStudyState(exp) {
+    const sums = exp._pageSums || SUMINISTROS.filter(s => s.expId === exp.id);
+    const all = sums.map(s => getStudyStateIdx(exp, s));
+    const idx = all.length ? Math.max(...all) : 0;
+    return { idx, all, count: all.filter(i => i === idx).length, total: all.length };
+  }
   function renderStudyStatusBar(exp, sum) {
     if (!sum) return "";
     const { states, cur, done } = getStudyStatus(exp, sum);
@@ -2744,7 +2869,7 @@
     const totalPhases = pagePhases.length;
     const curIdx = Math.min(Math.max(exp.faseActual ?? 0, pagePhases[0]), pagePhases[pagePhases.length - 1]);
     const currentStep = Math.min(curIdx - pagePhases[0] + 1, totalPhases);
-    const shortPhase = SHORT_PHASE_NAMES[curIdx] || PHASES[curIdx]?.name || "En curso";
+    const shortPhase = phaseNameFor(exp, curIdx, true);
 
     const tituloGenerico = exp.tituloGenerico || preset.tituloGenerico || `Suministro ferroviario — ${exp.destinatarioFinal.split("(")[0].trim()}`;
     const numSuministros = exp.numSuministros || preset.numSuministros || 2;
@@ -2753,8 +2878,9 @@
     const proximaEntregaTone = exp.proximaEntregaTone || preset.proximaEntregaTone || "ontime";
     const cardSuministros = exp._pageSums || getExpSuministrosForRole(exp, role);
     const presupuestoVal = role === "proveedor"
-      ? formatSuministrosBudgetSum(cardSuministros.map(s => (s.costeProveedor ? { presupuesto: s.costeProveedor } : s)), exp.presupuestoTotal)
-      : exp.presupuestoTotal;
+      ? formatSuministrosBudgetSum(cardSuministros.map(s => (s.costeProveedor ? { presupuesto: s.costeProveedor } : s)), exp.presupuestoTotal, exp.origen === "directo" ? getExpServicios(exp, role) : [])
+      // Creado desde un estudio: no hay presupuesto previo, vale la suma de lo adjudicado
+      : parseBudgetNumber(exp.presupuestoTotal) ? exp.presupuestoTotal : formatSuministrosBudgetSum(cardSuministros, exp.presupuestoTotal, getServiciosSofein(exp));
     const budgetNum = parseBudgetNumber(presupuestoVal);
     const budgetRange = budgetNum < 200000 ? "low" : budgetNum <= 500000 ? "mid" : "high";
 
@@ -2779,33 +2905,45 @@
     };
   }
 
+  // Persona de la empresa cliente que pidió el estudio
+  const solicitanteTexto = p => [p.nombre, p.cargo, p.email].filter(Boolean).join(" · ");
+
   function renderVisualExpCard(exp, role = "admin") {
     const v = getExpVisualMeta(exp, role);
     const page = exp._page || "expediente";
     const goTarget = `#${role}/${pageSection(page)}/${exp._code || exp.id}`;
     const pagePhaseIdx = exp._page ? PAGE_PHASES[exp._page] : PHASES.map((_, i) => i);
+    // Estudios: la tarjeta enseña el estado comercial (4) en lugar de la fase
+    const st = page === "estudio" ? getStudyState(exp) : null;
+    const step = st ? st.idx + 1 : v.currentStep;
+    const totalSteps = st ? STUDY_STATES.length : v.totalPhases;
+    const stepName = st ? STUDY_STATES[st.idx].short : v.shortPhase;
+    const stepTitle = st
+      ? `Estado ${step} de ${totalSteps}: ${STUDY_STATES[st.idx].name}${st.count < st.total ? ` (${st.count} de ${st.total} suministros)` : ""}`
+      : `Fase ${step} de ${totalSteps}: ${stepName}`;
 
     // Suministros relevantes para el perfil y la página (proveedor: solo los adjudicados a él)
     const cardSuministros = exp._pageSums || getExpSuministrosForRole(exp, role);
     const sumCount = cardSuministros.length || v.numSuministros;
     const sumLabel = role === "proveedor"
       ? `${sumCount} ${sumCount === 1 ? "suministro adjudicado" : "suministros adjudicados"}`
-      : `${sumCount} ${sumCount === 1 ? "suministro" : "suministros"}`;
+      : `${sumCount} ${sumCount === 1 ? "suministro" : "suministros"}${st && st.count < st.total ? ` (${st.count} en este estado)` : ""}`;
     function buildSumInfoTooltip(extraClass = "") {
       if (cardSuministros.length <= 1) return "";
       return `
-        <span class="exp-sum-info ${extraClass}" data-exp-sum-info tabindex="0" role="button" aria-label="Ver fases por suministro">
+        <span class="exp-sum-info ${extraClass}" data-exp-sum-info tabindex="0" role="button" aria-label="Ver ${st ? "estados" : "fases"} por suministro">
           ${icon("info", 13)}
           <span class="exp-sum-tooltip" role="tooltip">
-            <span class="exp-sum-tooltip-head">Fases por suministro</span>
+            <span class="exp-sum-tooltip-head">${st ? "Estado" : "Fases"} por suministro</span>
             ${cardSuministros.map(s => {
               const sIdx = Math.min(s.faseActual ?? 0, PHASES.length - 1);
-              const step = PHASES[sIdx].num;
-              const phaseName = (page === "estudio" && sIdx >= EXP_FIRST_PHASE ? "En expediente · " : "") + (SHORT_PHASE_NAMES[sIdx] || PHASES[sIdx]?.name || "En curso");
+              const stIdx = st ? getStudyStateIdx(exp, s) : 0;
+              const step = st ? stIdx + 1 : PHASES[sIdx].num;
+              const phaseName = st ? STUDY_STATES[stIdx].short : phaseNameFor(exp, sIdx, true);
               return `
                 <span class="exp-sum-tooltip-row">
                   <span class="exp-sum-tooltip-name" title="${s.tipo}">${s.num ? `<b>${s.num}</b> · ` : ""}${s.tipo}</span>
-                  <span class="exp-sum-tooltip-phase phase-tone-${step}">${step}/${PAGE_PHASES[phasePageOf(sIdx)].length} · ${phaseName}</span>
+                  <span class="exp-sum-tooltip-phase phase-tone-${step}">${step}/${st ? STUDY_STATES.length : PAGE_PHASES[phasePageOf(sIdx)].length} · ${phaseName}</span>
                 </span>
               `;
             }).join("")}
@@ -2816,8 +2954,11 @@
     const sumInfoHTML = buildSumInfoTooltip();
     const phaseInfoHTML = buildSumInfoTooltip("is-phase-info");
 
-    // Mini gráfico de las fases de la página (Estudios 3, Expedientes 2)
-    const miniBarsHTML = pagePhaseIdx.map(idx => {
+    // Mini gráfico: estados del Estudio (4) o fases del Expediente (2)
+    const miniBarsHTML = st ? STUDY_STATES.map((x, i) => {
+      const isDone = i < st.idx || st.idx === STUDY_STATES.length - 1;
+      return `<i class="exp-v2-bar ${isDone ? "is-done" : i === st.idx && !v.isClosed ? "is-current" : ""}" title="${x.name}"></i>`;
+    }).join("") : pagePhaseIdx.map(idx => {
       const p = PHASES[idx];
       const isDone = idx < exp.faseActual || v.isCompleted;
       const isCurrent = !v.isClosed && !v.isCompleted && idx === exp.faseActual;
@@ -2833,10 +2974,10 @@
             <span class="exp-v2-code">${exp._code || exp.id}</span>
           </div>
 
-          <div class="exp-v2-phase-row phase-tone-${v.currentStep}" title="Fase ${v.currentStep} de ${v.totalPhases}: ${v.shortPhase}">
-            <span class="exp-v2-phase-num">${v.currentStep}/${v.totalPhases}</span>
-            <span class="exp-v2-phase-name">${v.shortPhase}</span>
-            <div class="exp-v2-minichart" aria-label="Fase ${v.currentStep} de ${v.totalPhases}">
+          <div class="exp-v2-phase-row phase-tone-${step}" title="${stepTitle}">
+            <span class="exp-v2-phase-num">${step}/${totalSteps}</span>
+            <span class="exp-v2-phase-name">${stepName}</span>
+            <div class="exp-v2-minichart" aria-label="${stepTitle}">
               ${miniBarsHTML}
             </div>
             ${phaseInfoHTML}
@@ -2875,14 +3016,18 @@
             <span class="exp-v2-label">Cliente</span>
             <strong class="exp-v2-val" title="${escHTML(partyNameFor(exp, "cliente", exp.cliente, role))}">${escHTML(partyNameFor(exp, "cliente", exp.cliente, role))}</strong>
           </div>
+          ${st && exp.solicitante ? `<div class="exp-v2-data-row">
+            <span class="exp-v2-label">Solicitado por</span>
+            <strong class="exp-v2-val" title="${escHTML(solicitanteTexto(exp.solicitante))}">${escHTML(exp.solicitante.nombre)}</strong>
+          </div>` : ""}
           ${canRoleSeeDestino(role) ? `<div class="exp-v2-data-row">
             <span class="exp-v2-label">Destino</span>
             <strong class="exp-v2-val" title="${exp.destinatarioFinal}">${exp.destinatarioFinal}</strong>
           </div>` : ""}
-          <div class="exp-v2-data-row">
+          ${page === "expediente" ? `<div class="exp-v2-data-row">
             <span class="exp-v2-label">Presupuesto est.</span>
             <strong class="exp-v2-val">${v.presupuesto}</strong>
-          </div>
+          </div>` : ""}
           <div class="exp-v2-data-row is-delivery">
             <span class="exp-v2-label">Próxima entrega ${renderEntregasInfo(exp)}</span>
             <div class="exp-v2-delivery-wrap">
@@ -2908,9 +3053,12 @@
 
   function renderExpedientesBandejaVisual(role, roleExpedientes, page = "expediente") {
     const isStudyPage = page === "estudio";
+    // El primer filtro es de estado en Estudios («s0»–«s3») y de fase en Expedientes: no se arrastra de una página a otra
+    if (expCardFilters.fase !== "all" && /^s/.test(expCardFilters.fase) !== isStudyPage) expCardFilters.fase = "all";
+    if (isStudyPage && expKpiFilter === "completados") expKpiFilter = "all";
     // Textos de cada página (Estudios / Expedientes)
     const L = isStudyPage
-      ? { one: "estudio", many: "estudios", Many: "Estudios", done: "Convertidos", doneLong: "convertidos a expediente", active: "en curso" }
+      ? { one: "estudio", many: "estudios", Many: "Estudios", active: "en curso" }
       : { one: "expediente", many: "expedientes", Many: "Expedientes", done: "Finalizados", doneLong: "finalizados", active: "activos" };
     // 1. Calcular contadores de los 4 KPIs sobre la lista del rol
     const enriched = roleExpedientes.map(exp => ({ exp, meta: getExpVisualMeta(exp, role) }));
@@ -2927,14 +3075,16 @@
     const q = expSearchQuery.trim().toLowerCase();
     const matchesSearchAndSelects = ({ exp, meta }) => {
       if (q) {
-        const haystack = `${exp.id} ${meta.tituloGenerico} ${exp.producto} ${exp.cliente} ${exp.destinatarioFinal} ${meta.presupuesto} ${meta.shortPhase} ${meta.proximaEntregaFecha}`.toLowerCase();
+        const haystack = `${exp.id} ${meta.tituloGenerico} ${exp.producto} ${exp.cliente} ${exp.destinatarioFinal} ${isStudyPage ? "" : meta.presupuesto} ${meta.shortPhase} ${meta.proximaEntregaFecha}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
-      if (expCardFilters.fase !== "all" && String(exp.faseActual) !== expCardFilters.fase) return false;
+      if (expCardFilters.fase !== "all" && (isStudyPage
+        ? !getStudyState(exp).all.includes(Number(expCardFilters.fase.slice(1)))
+        : String(exp.faseActual) !== expCardFilters.fase)) return false;
       if (expCardFilters.cliente !== "all" && exp.cliente !== expCardFilters.cliente) return false;
       if (expCardFilters.destino !== "all" && exp.destinatarioFinal !== expCardFilters.destino) return false;
       if (expCardFilters.entrega !== "all" && meta.proximaEntregaTone !== expCardFilters.entrega) return false;
-      if (expCardFilters.presupuesto !== "all" && meta.budgetRange !== expCardFilters.presupuesto) return false;
+      if (!isStudyPage && expCardFilters.presupuesto !== "all" && meta.budgetRange !== expCardFilters.presupuesto) return false;
       return true;
     };
 
@@ -2953,6 +3103,9 @@
       expKpiFilter !== "all" ||
       expSearchQuery.trim() !== "" ||
       Object.values(expCardFilters).some(v => v !== "all");
+
+    // Estudios ya convertidos: fuera del listado; aparecen al buscarlos o al filtrar por contratos realizados
+    if (isStudyPage && (q || expCardFilters.fase === "s3") && expKpiFilter !== "accion_pendiente") activeItems = [...activeItems, ...completedItems];
 
     // Tarjetas principales a mostrar según KPI seleccionado
     let mainListToRender = activeItems;
@@ -2975,7 +3128,7 @@
 
     const completedCardsHTML = completedItems.length
       ? completedItems.map(x => renderVisualExpCard(x.exp, role)).join("")
-      : `<div style="grid-column:1/-1;padding:24px;text-align:center;color:var(--entity-muted)">Ningún ${L.one} ${isStudyPage ? "convertido" : "finalizado"} coincide con el filtro.</div>`;
+      : `<div style="grid-column:1/-1;padding:24px;text-align:center;color:var(--entity-muted)">Ningún ${L.one} finalizado coincide con el filtro.</div>`;
 
     const closedCardsHTML = closedItems.length
       ? closedItems.map(x => renderVisualExpCard(x.exp, role)).join("")
@@ -3012,10 +3165,10 @@
           <span class="scope-dot is-pending-pulse"></span>
           <span><b>${countAccionPendiente}</b> Acción pendiente</span>
         </button>
-        <button type="button" class="entity-scope-pill exp-kpi-btn ${expKpiFilter === "completados" ? "is-active" : ""}" data-exp-kpi="completados">
+        ${isStudyPage ? "" : `<button type="button" class="entity-scope-pill exp-kpi-btn ${expKpiFilter === "completados" ? "is-active" : ""}" data-exp-kpi="completados">
           <span class="scope-dot info"></span>
           <span><b>${countCompletados}</b> ${L.done}</span>
-        </button>
+        </button>`}
         <button type="button" class="entity-scope-pill exp-kpi-btn ${expKpiFilter === "cerrados" ? "is-active" : ""}" data-exp-kpi="cerrados">
           <span class="scope-dot closed"></span>
           <span><b>${countCerrados}</b> Cerrados</span>
@@ -3036,9 +3189,9 @@
         </div>
 
         <div class="exp-card-filters">
-          <select class="exp-filter-select ${expCardFilters.fase !== "all" ? "is-filtered" : ""}" data-exp-card-filter="fase" aria-label="Fase">
-            <option value="all" ${expCardFilters.fase === "all" ? "selected" : ""}>Fase</option>
-            ${PAGE_PHASES[page].map(idx => `<option value="${idx}" ${expCardFilters.fase === String(idx) ? "selected" : ""}>${PHASES[idx].num}/${PAGE_PHASES[page].length} · ${SHORT_PHASE_NAMES[idx]}</option>`).join("")}
+          <select class="exp-filter-select ${expCardFilters.fase !== "all" ? "is-filtered" : ""}" data-exp-card-filter="fase" aria-label="${isStudyPage ? "Estado" : "Fase"}">
+            <option value="all" ${expCardFilters.fase === "all" ? "selected" : ""}>${isStudyPage ? "Estado" : "Fase"}</option>
+            ${isStudyPage ? STUDY_STATES.map((x, i) => `<option value="s${i}" ${expCardFilters.fase === `s${i}` ? "selected" : ""}>${i + 1}/${STUDY_STATES.length} · ${x.name}</option>`).join("") : PAGE_PHASES[page].map(idx => `<option value="${idx}" ${expCardFilters.fase === String(idx) ? "selected" : ""}>${PHASES[idx].num}/${PAGE_PHASES[page].length} · ${SHORT_PHASE_NAMES[idx]}</option>`).join("")}
           </select>
 
           <select class="exp-filter-select ${expCardFilters.cliente !== "all" ? "is-filtered" : ""}" data-exp-card-filter="cliente" aria-label="Cliente">
@@ -3053,12 +3206,12 @@
           </select>
           ` : ""}
 
-          <select class="exp-filter-select ${expCardFilters.presupuesto !== "all" ? "is-filtered" : ""}" data-exp-card-filter="presupuesto" aria-label="Presupuesto estimado">
+          ${!isStudyPage ? `<select class="exp-filter-select ${expCardFilters.presupuesto !== "all" ? "is-filtered" : ""}" data-exp-card-filter="presupuesto" aria-label="Presupuesto estimado">
             <option value="all" ${expCardFilters.presupuesto === "all" ? "selected" : ""}>Presupuesto</option>
             <option value="low" ${expCardFilters.presupuesto === "low" ? "selected" : ""}>&lt; 200.000 €</option>
             <option value="mid" ${expCardFilters.presupuesto === "mid" ? "selected" : ""}>200.000 € - 500.000 €</option>
             <option value="high" ${expCardFilters.presupuesto === "high" ? "selected" : ""}>&gt; 500.000 €</option>
-          </select>
+          </select>` : ""}
 
           <select class="exp-filter-select ${expCardFilters.entrega !== "all" ? "is-filtered" : ""}" data-exp-card-filter="entrega" aria-label="Próxima entrega">
             <option value="all" ${expCardFilters.entrega === "all" ? "selected" : ""}>Próxima entrega</option>
@@ -3098,9 +3251,9 @@
 
       <hr class="dossier-section-divider is-subtle" style="margin: 18px 0 14px" />
 
-      <!-- Dos desplegables inferiores: Expedientes finalizados y Expedientes cerrados -->
+      <!-- Desplegables inferiores: finalizados (solo Expedientes) y cerrados -->
       <div class="exp-bottom-collapsibles">
-        <details class="exp-collapsible-details" data-exp-collapse="completados" ${expKpiFilter === "completados" || expBandejaCollapseState.completados ? "open" : ""}>
+        ${isStudyPage ? "" : `<details class="exp-collapsible-details" data-exp-collapse="completados" ${expKpiFilter === "completados" || expBandejaCollapseState.completados ? "open" : ""}>
           <summary>
             <div class="exp-collapsible-summary-left">
               <span class="scope-dot info"></span>
@@ -3113,7 +3266,7 @@
               ${completedCardsHTML}
             </div>
           </div>
-        </details>
+        </details>`}
 
         <details class="exp-collapsible-details" data-exp-collapse="cerrados" ${expKpiFilter === "cerrados" || expBandejaCollapseState.cerrados ? "open" : ""}>
           <summary>
@@ -3146,6 +3299,7 @@
     if (queryPart) {
       const qParams = new URLSearchParams(queryPart);
       selectorSumParam = qParams.get("sum");
+      if (qParams.get("paso") === "oferta" && location.hash !== lastAppliedPasoHash) { lastAppliedPasoHash = location.hash; pendingSelectorStep = "oferta_cliente"; }
       const tabParam = qParams.get("tab");
       if (tabParam && location.hash !== lastAppliedTabHash) {
         lastAppliedTabHash = location.hash;
@@ -3291,7 +3445,7 @@
               <span>Descripción ${renderVisibilityHint("SOFEIN")}</span>
               <textarea class="create-exp-input" name="descripcion" rows="5" required placeholder="Describe la mejora que propones y por qué te ayudaría" style="height:auto;padding:10px 12px;resize:vertical"></textarea>
             </label>
-            ${renderCreateAttachHTML("sugerencia", false, 5)}
+            ${renderCreateAttachHTML("sugerencia", false)}
             <fieldset class="sug-sender">
               <legend>Enviar como</legend>
               <label><input type="radio" name="envio" value="perfil" checked /> ${escHTML(player.entity)} <small>(mi perfil)</small></label>
@@ -3429,7 +3583,6 @@
       saveSugerencias();
       form.reset();
       form.querySelectorAll(".create-attach-row").forEach(r => r.remove());
-      form.querySelectorAll(".create-attach").forEach(updateCreateAttachAddState);
       openSugerenciaSentModal();
     });
 
@@ -3609,7 +3762,7 @@
       const sum = activeDossierSuministroId ? SUMINISTROS.find(x => x.id === activeDossierSuministroId && x.expId === exp.id) : null;
       if (sum) trail.push({ label: `${sum.id} · ${sum.tipo}`, jump: "dossierAnchorSums" });
       const phase = PHASES[activeDossierPhase];
-      if (phase) trail.push({ label: `${phase.num}. ${phase.name}`, jump: "dossierAnchorPhases" });
+      if (phase) trail.push({ label: `${phase.num}. ${phaseNameFor(exp, activeDossierPhase)}`, jump: "dossierAnchorPhases" });
       const tabLabel = ({ deliverables: "Documentación", incidents: "Registro de incidencias y cambios", comms: "Avisos", notes: "Anotaciones", passport: "Certificado SOFEIN", history: "Historial" })[activeDossierTab];
       if (tabLabel) trail.push({ label: tabLabel, jump: "dossierAnchorTabs" });
       return trail;
@@ -3673,7 +3826,7 @@
     const sectionName = activeSection === "nuevo" ? (activeRole === "admin" ? "Nuevo estudio" : "Solicitar estudio") : activeSection === "perfil" ? "Perfil corporativo"
       : activeSection === "sugerencias" ? "Sugerencias"
       : activeSection === "directorio" ? "Directorio"
-      : activeSection === "selector" ? (activeRole === "proveedor" ? "Cotización" : "Selector de Proveedores")
+      : activeSection === "selector" ? (activeRole === "proveedor" ? "Cotización" : isConvencional(getActiveExpediente(activeParam)) ? "Cotización" : "Selector de Proveedores")
       : (activeRole === "admin" && !SHOW_ADMIN_HUB && ADMIN_HUB_SECTIONS.includes(activeSection)) ? "Mi cuenta"
       : ((activeRole === "admin" && ADMIN_HUB_LABELS[activeSection]) || ((player.nav.find(n => n.id === activeSection) || {}).label || activeSection));
     const currentTheme = document.documentElement.dataset.theme || "dark";
@@ -3756,17 +3909,13 @@
   /* ============================================================
      CONSTRUCTOR DE EXPEDIENTES (PANTALLA 1 - APUNTES 05 Y 06)
      ============================================================ */
-  // Bloque de adjuntos del constructor (máx. 3): cada adjunto lleva su nombre y, si crea SOFEIN, quién lo ve
-  const CREATE_ATTACH_MAX = 3;
-
-  const getAttachMax = box => Number(box.dataset.attachMax) || Infinity;
-
-  function renderCreateAttachHTML(scope, isRoleAdmin, max = CREATE_ATTACH_MAX) {
+  // Bloque de adjuntos del constructor: cada adjunto lleva su nombre y, si crea SOFEIN, quién lo ve
+  function renderCreateAttachHTML(scope, isRoleAdmin) {
     const title = scope === "general" ? "Adjuntos adicionales" : (scope === "registro" || scope === "sugerencia" || scope === "anotacion") ? "Adjuntos" : "Adjuntos del suministro";
     return `
-      <div class="create-attach" data-attach-scope="${scope}" data-attach-vis="${isRoleAdmin ? "1" : "0"}" data-attach-max="${Number.isFinite(max) ? max : 0}">
+      <div class="create-attach" data-attach-scope="${scope}" data-attach-vis="${isRoleAdmin ? "1" : "0"}">
         <div class="create-attach-head">
-          <span class="create-attach-title">${title}${Number.isFinite(max) ? ` <em>(máx. ${max})</em>` : ""}</span>
+          <span class="create-attach-title">${title}</span>
           <input type="file" class="create-attach-input" style="display:none" accept=".pdf,.dwg,.xlsx,.docx,.jpg,.png" multiple />
           <button type="button" class="slot-upload-btn create-attach-add">${icon("upload", 13)} Añadir adjunto</button>
         </div>
@@ -3779,16 +3928,10 @@
   // Archivo real de cada fila de adjunto (no cabe en el DOM)
   const stagedAttachFiles = new WeakMap();
 
-  function updateCreateAttachAddState(box) {
-    const count = box.querySelectorAll(".create-attach-row").length;
-    const addBtn = box.querySelector(".create-attach-add");
-    if (addBtn) addBtn.style.display = count >= getAttachMax(box) ? "none" : "";
-  }
-
   // file: File nuevo, o un adjunto ya guardado { name, file, fileUrl, visibleTo } al editar
   function addCreateAttachRow(box, file, existing = null) {
     const list = box.querySelector(".create-attach-list");
-    if (!list || list.children.length >= getAttachMax(box)) return false;
+    if (!list) return false;
     const withVis = box.dataset.attachVis === "1";
     const uid = `att${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const fileName = existing ? existing.file : file.name;
@@ -3809,12 +3952,8 @@
       <button type="button" class="suministro-remove-btn create-attach-remove" title="Quitar adjunto">${icon("x", 12)}</button>
     `;
     stagedAttachFiles.set(row, { file: existing ? null : file, fileName, fileUrl: existing ? existing.fileUrl || null : null });
-    row.querySelector(".create-attach-remove").addEventListener("click", () => {
-      row.remove();
-      updateCreateAttachAddState(box);
-    });
+    row.querySelector(".create-attach-remove").addEventListener("click", () => row.remove());
     list.appendChild(row);
-    updateCreateAttachAddState(box);
     return true;
   }
 
@@ -3825,10 +3964,7 @@
       const input = box.querySelector(".create-attach-input");
       box.querySelector(".create-attach-add")?.addEventListener("click", () => input?.click());
       input?.addEventListener("change", e => {
-        const files = Array.from(e.target.files || []);
-        let skipped = 0;
-        files.forEach(f => { if (!addCreateAttachRow(box, f)) skipped++; });
-        if (skipped) showToast(`Máximo ${getAttachMax(box)} adjuntos: se han descartado ${skipped}.`);
+        Array.from(e.target.files || []).forEach(f => addCreateAttachRow(box, f));
         input.value = "";
       });
     });
@@ -3859,36 +3995,63 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
+  // Campo «+ Nuevo…» que aparece bajo el desplegable de subtipo o de detalle
+  function renderNuevoValorHTML(kind, label) {
+    return `
+      <div class="create-nuevo" data-nuevo="${kind}" hidden>
+        <input class="create-exp-input" maxlength="60" placeholder="${label}" aria-label="${label}" disabled required />
+        <button type="button" class="admin-primary-button" data-nuevo-add>Añadir</button>
+        <button type="button" class="suministro-remove-btn" data-nuevo-cancel aria-label="Cancelar">${icon("x", 12)}</button>
+        <small>${activeRole === "admin" ? "Se guarda en el catálogo de Productos." : "SOFEIN lo añadirá al catálogo al validar tu solicitud."}</small>
+      </div>`;
+  }
+
   function renderCreateSuministroRowHTML(idx, isRoleAdmin, defaultDate, removable) {
     const directo = createDirectMode && isRoleAdmin;
+    const tipo = uniqueTexts(getActiveProductos().map(prodTipo)).find(t => !sameText(t, "Otros")) || "Otros";
+    const unidad = getUnidadInfo(tipo);
     return `
       <div class="suministro-item" data-suministro-index="${idx}">
         <div class="suministro-item-top">
-          <span class="suministro-item-title">${icon("route", 14)} Lote de Suministro <span class="suministro-item-num">${idx}</span></span>
-          ${removable ? `<button type="button" class="suministro-remove-btn" data-remove-suministro>${icon("x", 12)} Eliminar lote</button>` : ""}
+          <button type="button" class="suministro-toggle" data-toggle-lote aria-expanded="true" aria-controls="loteBody${idx}" title="Contraer o expandir el lote">
+            ${icon("chevronDown", 15)}
+            <span class="suministro-item-title">Lote de Suministro <span class="suministro-item-num">${idx}</span></span>
+            <span class="suministro-item-resumen"></span>
+          </button>
+          ${removable ? `<button type="button" class="suministro-remove-btn" data-remove-suministro>${icon("x", 12)} <span>Eliminar lote</span></button>` : ""}
         </div>
-        <div class="create-exp-grid-3" style="margin-bottom:10px">
+        <div class="suministro-item-body" id="loteBody${idx}">
+        <div class="create-exp-grid-3 is-even">
           <label class="create-exp-label">
             Tipo de suministro (grupo)
             <select name="suministro_material_${idx}" class="create-exp-select" required data-sum-tipo>
               ${renderProductoOptions()}
             </select>
           </label>
-          <label class="create-exp-label">
-            Subtipo (subgrupo)
-            <select name="suministro_subtipo_${idx}" class="create-exp-select" data-sum-subtipo>
-              ${renderSubtipoOptions((getActiveProductos()[0] || {}).tipo || "")}
-            </select>
-          </label>
-          <label class="create-exp-label">
-            Volumen / Unidades
-            <input name="suministro_unidades_${idx}" class="create-exp-input" required placeholder="Ej: 14.500 unidades" />
-          </label>
+          <div class="create-exp-field">
+            <label class="create-exp-label">
+              Subtipo (subgrupo)
+              <select name="suministro_subtipo_${idx}" class="create-exp-select" data-sum-subtipo>
+                ${renderSubtipoOptions(tipo)}
+              </select>
+            </label>
+            <small class="create-especial-hint" hidden>Descríbelo en las especificaciones.</small>
+            ${renderNuevoValorHTML("subtipo", "Nombre del nuevo subtipo")}
+          </div>
+          <div class="create-exp-field">
+            <label class="create-exp-label">
+              Detalle
+              <select name="suministro_detalle_${idx}" class="create-exp-select" data-sum-detalle disabled>
+                ${renderDetalleOptions(tipo, "")}
+              </select>
+            </label>
+            ${renderNuevoValorHTML("detalle", "Nombre del nuevo detalle")}
+          </div>
         </div>
-        <div class="create-exp-grid-3" style="margin-bottom:10px">
+        <div class="create-exp-grid-3 is-even">
           <label class="create-exp-label">
-            ${directo ? "Precio del pedido" : "Presupuesto estimado"}
-            <input name="suministro_presupuesto_${idx}" class="create-exp-input" ${directo ? "required" : ""} placeholder="Ej: 120.000 €" />
+            <span data-unidad-label>${unidad.label}</span>
+            <input name="suministro_unidades_${idx}" class="create-exp-input" required placeholder="Ej: ${unidad.ejemplo}" data-unidad-tipo="${escHTML(tipo)}" />
           </label>
           <label class="create-exp-label">
             ${directo ? "Fecha de entrega acordada" : `<span class="create-exp-label-row">Fecha solicitada por el cliente <button type="button" class="create-exp-hint" data-tip="Es la fecha en la que el cliente pide la mercancía en destino. La fecha real de entrega se acuerda después con el proveedor." aria-label="Qué es la fecha solicitada">ⓘ</button></span>`}
@@ -3896,25 +4059,206 @@
           </label>
           ${directo ? `
           <label class="create-exp-label">
+            Precio del pedido
+            <input name="suministro_presupuesto_${idx}" class="create-exp-input" required placeholder="Ej: 120.000 €" />
+          </label>
+          <label class="create-exp-label">
             Proveedor adjudicado
             <select name="suministro_proveedor_${idx}" class="create-exp-select" required data-sum-proveedor>
               <option value="">Elige el proveedor…</option>
               ${DIRECTORIO_PROVEEDORES.map(pv => `<option value="${escHTML(pv.nombre)}">${escHTML(pv.nombre)}</option>`).join("")}
             </select>
-          </label>` : ""}
-          ${directo ? `
+          </label>
           <label class="create-exp-label">
             <span>Coste del proveedor <small class="create-exp-visibility">${icon("lock", 11)} Solo convencional · lo ve SOFEIN y el proveedor</small></span>
             <input name="suministro_coste_${idx}" class="create-exp-input" placeholder="Ej: 38.000 €" />
           </label>` : ""}
         </div>
-        <label class="create-exp-label" style="margin-bottom:10px">
+        <label class="create-exp-label">
           <span>Especificaciones ${renderVisibilityHint("SOFEIN, el cliente y los proveedores a los que se pida oferta")}</span>
-          <textarea name="suministro_especificaciones_${idx}" class="create-exp-input create-exp-textarea" rows="4" placeholder="Describe el suministro con el detalle necesario: material, dimensiones, normativa, tolerancias, condiciones de entrega…"></textarea>
+          <textarea name="suministro_especificaciones_${idx}" class="create-exp-input create-exp-textarea" rows="4" data-spec-suggest placeholder="Describe el suministro con el detalle necesario: material, dimensiones, normativa, tolerancias, condiciones de entrega…"></textarea>
         </label>
+        ${isRoleAdmin ? `
+        <label class="create-exp-label">
+          <span>Notas internas ${SOLO_SOFEIN_TAG}</span>
+          <textarea name="suministro_notas_${idx}" class="create-exp-input create-exp-textarea is-short" rows="2" placeholder="Anotaciones de SOFEIN sobre este suministro. No las ven ni el cliente ni los proveedores."></textarea>
+        </label>` : ""}
         ${renderCreateAttachHTML("suministro", isRoleAdmin)}
+        </div>
       </div>
     `;
+  }
+
+  // Tipo, subtipo y detalle de un lote; un valor nuevo sin confirmar cuenta con lo que se haya escrito
+  function readRowProducto(row) {
+    const read = kind => {
+      const sel = row.querySelector(`[data-sum-${kind}]`);
+      return sel.value === OPT_NUEVO ? row.querySelector(`[data-nuevo="${kind}"] input`).value.trim() : sel.value;
+    };
+    return { tipo: row.querySelector("[data-sum-tipo]").value, subtipo: read("subtipo"), detalle: read("detalle") };
+  }
+
+  // Rehace los desplegables de un lote conservando lo elegido si sigue existiendo
+  function refreshRowProducto(row, { subtipo, detalle } = {}) {
+    const tipo = row.querySelector("[data-sum-tipo]").value;
+    const fill = (kind, html, value) => {
+      const sel = row.querySelector(`[data-sum-${kind}]`);
+      sel.innerHTML = html;
+      const opt = Array.from(sel.options).find(o => sameText(o.value, value));
+      sel.value = opt ? opt.value : "";
+      const box = row.querySelector(`[data-nuevo="${kind}"]`);
+      box.hidden = sel.value !== OPT_NUEVO;
+      const input = box.querySelector("input");
+      input.disabled = box.hidden; // oculto no debe frenar el envío por ser obligatorio
+      if (box.hidden) input.value = "";
+      return sel;
+    };
+    const subSel = fill("subtipo", renderSubtipoOptions(tipo), subtipo);
+    const sub = subSel.value === OPT_NUEVO ? "" : subSel.value;
+    const detSel = fill("detalle", subSel.value === OPT_NUEVO ? optionHTML("", "Añade antes el subtipo") : renderDetalleOptions(tipo, sub), detalle);
+    detSel.disabled = detSel.options.length === 1;
+    row.querySelector(".create-especial-hint").hidden = !sameText(sub, SUBTIPO_ESPECIAL);
+
+    const info = getUnidadInfo(tipo);
+    const qty = row.querySelector('[name^="suministro_unidades"]');
+    const antes = getUnidadInfo(qty.dataset.unidadTipo).unidad;
+    row.querySelector("[data-unidad-label]").textContent = info.label;
+    qty.placeholder = `Ej: ${info.ejemplo}`;
+    // Solo se cambia la unidad que puso el formulario, no una escrita a mano
+    if (qty.dataset.autoUnidad === "1") qty.value = qty.value.replace(new RegExp(` ${antes}$`), ` ${info.unidad}`);
+    qty.dataset.unidadTipo = tipo;
+  }
+
+  // Confirma el subtipo o detalle escrito en «+ Nuevo…»
+  function commitNuevoValor(row, kind) {
+    const input = row.querySelector(`[data-nuevo="${kind}"] input`);
+    const valor = input.value.replace(/\s+/g, " ").trim();
+    if (!valor) { input.focus(); return; }
+    const { tipo, subtipo } = readRowProducto(row);
+    const existentes = kind === "subtipo" ? [...getSubtipos(tipo), SUBTIPO_ESPECIAL] : getDetalles(tipo, subtipo);
+    const yaEsta = existentes.find(x => sameText(x, valor));
+    const elegido = yaEsta || valor;
+    if (!yaEsta) {
+      const args = kind === "subtipo" ? [tipo, valor] : [tipo, subtipo, valor];
+      if (activeRole === "admin") {
+        addProductoToCatalog(...args);
+        showToast(`✓ «${args.filter(Boolean).join(" › ")}» añadido al catálogo de Productos`);
+      } else {
+        createNuevos.push({ tipo, subtipo: args[1] || "", detalles: args[2] ? [args[2]] : [] });
+      }
+    }
+    // Los demás lotes también lo ofrecen ya
+    document.querySelectorAll("#suministrosContainer .suministro-item").forEach(r => {
+      if (r === row) refreshRowProducto(r, kind === "subtipo" ? { subtipo: elegido } : { subtipo, detalle: elegido });
+      else if (!r.querySelector(".create-nuevo:not([hidden])")) refreshRowProducto(r, readRowProducto(r));
+    });
+    syncCreateExpSummary();
+  }
+
+  function setLoteOpen(row, open) {
+    row.classList.toggle("is-collapsed", !open);
+    row.querySelector(".suministro-item-body").hidden = !open;
+    row.querySelector("[data-toggle-lote]").setAttribute("aria-expanded", String(open));
+  }
+
+  function bindCreateSuministros(wrap) {
+    const rows = () => Array.from(wrap.querySelectorAll(".suministro-item"));
+    const rowOf = el => el.closest(".suministro-item");
+    wrap.addEventListener("change", e => {
+      const row = rowOf(e.target);
+      if (!row) return;
+      if (e.target.matches("[data-sum-tipo]")) refreshRowProducto(row);
+      else if (e.target.matches("[data-sum-subtipo]")) refreshRowProducto(row, { subtipo: e.target.value });
+      else if (e.target.matches("[data-sum-detalle]")) refreshRowProducto(row, { subtipo: row.querySelector("[data-sum-subtipo]").value, detalle: e.target.value });
+      else if (e.target.matches('[name^="suministro_unidades"]')) {
+        const completa = cantidadTexto(e.target.value, row.querySelector("[data-sum-tipo]").value);
+        e.target.dataset.autoUnidad = completa !== e.target.value.trim() ? "1" : "";
+        e.target.value = completa;
+      }
+      if (e.target.value === OPT_NUEVO) rowOf(e.target).querySelector(".create-nuevo:not([hidden]) input").focus();
+      syncCreateExpSummary();
+    });
+    wrap.addEventListener("input", syncCreateExpSummary);
+    wrap.addEventListener("click", e => {
+      const row = rowOf(e.target);
+      const nuevo = e.target.closest(".create-nuevo");
+      if (e.target.closest("[data-toggle-lote]")) setLoteOpen(row, row.classList.contains("is-collapsed"));
+      else if (e.target.closest("[data-nuevo-add]")) commitNuevoValor(row, nuevo.dataset.nuevo);
+      else if (e.target.closest("[data-nuevo-cancel]")) refreshRowProducto(row, nuevo.dataset.nuevo === "detalle" ? { subtipo: readRowProducto(row).subtipo } : {});
+      else return;
+      syncCreateExpSummary();
+    });
+    wrap.addEventListener("keydown", e => {
+      const nuevo = e.target.closest(".create-nuevo");
+      if (e.key !== "Enter" || !nuevo || e.target.tagName !== "INPUT") return;
+      e.preventDefault(); // Enter añade el valor, no envía el formulario
+      commitNuevoValor(rowOf(e.target), nuevo.dataset.nuevo);
+    });
+    // Un campo obligatorio vacío dentro de un lote contraído: se abre para que el navegador lo señale
+    wrap.addEventListener("invalid", e => setLoteOpen(rowOf(e.target), true), true);
+    document.getElementById("toggleLotesBtn").addEventListener("click", () => {
+      const abrir = rows().every(r => r.classList.contains("is-collapsed"));
+      rows().forEach(r => setLoteOpen(r, abrir));
+      syncCreateExpSummary();
+    });
+  }
+
+  /* ---------- Varias notas al crear: cada una con su visibilidad ---------- */
+  let createNotas = [];
+  // Las guardadas y, si queda texto en el campo, también esa
+  function readCreateNotas(form) {
+    const texto = form.elements.notasExpediente.value.trim();
+    if (!texto) return [...createNotas];
+    const visibleTo = activeRole === "admin"
+      ? ["admin", ...(form.elements.notasVisCliente.checked ? ["cliente"] : []), ...(form.elements.notasVisProveedor.checked ? ["proveedor"] : [])]
+      : ["admin", "cliente"];
+    return [...createNotas, { texto, visibleTo }];
+  }
+
+  function bindCreateNotas(form) {
+    const list = document.getElementById("createNotasList");
+    const saveBtn = document.getElementById("saveNotaBtn");
+    if (!list || !saveBtn) return;
+    const field = form.elements.notasExpediente;
+    const setDraft = (texto, visibleTo) => {
+      field.value = texto;
+      form.elements.notasVisCliente.checked = visibleTo.includes("cliente");
+      form.elements.notasVisProveedor.checked = visibleTo.includes("proveedor");
+      form.querySelector(".create-exp-visibility-picker .doc-vis-warning").hidden = true;
+    };
+    const render = () => {
+      list.innerHTML = createNotas.map((n, i) => `
+        <div class="create-nota">
+          <p>${escHTML(n.texto)}</p>
+          <div class="create-nota-foot">
+            ${renderVisibilityHint(notaVisibilityText(n.visibleTo))}
+            <button type="button" class="suministro-remove-btn" data-nota-edit="${i}">${icon("edit", 12)} Editar</button>
+            <button type="button" class="suministro-remove-btn" data-nota-remove="${i}">${icon("x", 12)} Quitar</button>
+          </div>
+        </div>`).join("");
+    };
+    const guardar = () => {
+      createNotas = readCreateNotas(form);
+      setDraft("", []);
+      field.classList.remove("is-doc-filled");
+    };
+    saveBtn.addEventListener("click", () => {
+      if (!field.value.trim()) showToast("Escribe la nota antes de guardarla.");
+      else { guardar(); render(); }
+      field.focus();
+    });
+    list.addEventListener("click", e => {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const nota = createNotas[Number(btn.dataset.notaEdit ?? btn.dataset.notaRemove)];
+      createNotas = createNotas.filter(n => n !== nota);
+      if (btn.dataset.notaEdit !== undefined) {
+        guardar(); // lo que hubiera a medio escribir no se pierde
+        setDraft(nota.texto, nota.visibleTo);
+        field.focus();
+      }
+      render();
+    });
   }
 
   // Destinatarios conocidos (los de siempre + los ya usados en expedientes) para sugerir sin obligar
@@ -3935,13 +4279,7 @@
     const rows = Array.from(document.querySelectorAll("#suministrosContainer .suministro-item"));
     const budgets = rows.map(r => parseBudgetNumber(r.querySelector('[name^="suministro_presupuesto"]')?.value || "")).filter(n => n > 0);
     const dates = rows.map(r => r.querySelector('[name^="suministro_fecha"]')?.value).filter(Boolean).sort();
-    const items = rows.map(r => {
-      const tipo = r.querySelector("[data-sum-tipo]")?.value || "";
-      const sub = r.querySelector("[data-sum-subtipo]")?.value || "";
-      return sub ? `${tipo} › ${sub}` : tipo;
-    }).filter(Boolean);
     return {
-      items,
       count: rows.length,
       budget: budgets.length ? budgets.reduce((a, b) => a + b, 0) : 0,
       first: dates[0] || "",
@@ -3949,13 +4287,13 @@
     };
   }
 
-  // Resumen de creación (punto 13): una línea por suministro (tipo, subtipo, cantidad y fecha)
+  // Resumen de creación (punto 13): una línea por suministro (tipo, subtipo, detalle, cantidad y fecha)
   function readCreateSumLines() {
     return Array.from(document.querySelectorAll("#suministrosContainer .suministro-item")).map((r, i) => ({
       n: i + 1,
-      tipo: r.querySelector("[data-sum-tipo]")?.value || "",
-      sub: r.querySelector("[data-sum-subtipo]")?.value || "",
-      unidades: (r.querySelector('[name^="suministro_unidades"]')?.value || "").trim(),
+      producto: productoLabel(readRowProducto(r)),
+      // Con la unidad ya puesta: si se añadiera al salir del campo, el resumen crecería y movería el botón bajo el dedo
+      unidades: cantidadTexto(r.querySelector('[name^="suministro_unidades"]')?.value || "", r.querySelector("[data-sum-tipo]")?.value),
       fecha: r.querySelector('[name^="suministro_fecha"]')?.value || "",
       proveedor: r.querySelector("[data-sum-proveedor]")?.value || ""
     }));
@@ -3964,7 +4302,7 @@
     if (!lines.length) return `<p class="reg-empty">Sin suministros.</p>`;
     return `<ol class="create-sum-lines">${lines.map(l => `
       <li><span class="create-sum-n">${l.n}</span>
-        <strong>${escHTML(l.tipo || "—")}${l.sub ? ` › ${escHTML(l.sub)}` : ""}</strong>
+        <strong>${escHTML(l.producto || "—")}</strong>
         <span>${escHTML(l.unidades || "sin cantidad")}</span>
         <span>${l.fecha ? `${directo ? "entrega" : "solicitada para"} ${formatIsoDateEs(l.fecha)}` : "sin fecha"}</span>
         ${directo ? `<span>${escHTML(l.proveedor || "sin proveedor")}</span>` : ""}
@@ -3973,7 +4311,18 @@
   function syncCreateExpSummary() {
     const box = document.querySelector('#createExpSummary [data-summary="lines"]');
     if (!box) return;
-    box.innerHTML = renderCreateSumLinesHTML(readCreateSumLines(), createDirectMode);
+    const lines = readCreateSumLines();
+    box.innerHTML = renderCreateSumLinesHTML(lines, createDirectMode);
+    // El lote contraído enseña lo esencial en su cabecera
+    const rows = Array.from(document.querySelectorAll("#suministrosContainer .suministro-item"));
+    rows.forEach((r, i) => {
+      const l = lines[i];
+      r.querySelector(".suministro-item-resumen").textContent = r.classList.contains("is-collapsed")
+        ? [l.producto, l.unidades || "sin cantidad", l.fecha ? formatIsoDateEs(l.fecha) : "sin fecha"].join(" · ") : "";
+    });
+    const btn = document.getElementById("toggleLotesBtn");
+    btn.hidden = rows.length < 2;
+    btn.textContent = rows.every(r => r.classList.contains("is-collapsed")) ? "Expandir todos" : "Contraer todos";
   }
 
   // F6 · «Revisar y enviar»: resumen antes de crear o solicitar
@@ -3986,6 +4335,8 @@
     const what = directo ? "expediente" : "estudio";
     const proceso = isAdmin ? (fd.get("proceso") === "convencional" ? "CONVENCIONAL" : "NO CONVENCIONAL") : "";
     const nAdj = form.querySelectorAll(".create-attach-list > *").length;
+    const notas = readCreateNotas(form);
+    const servicios = readServiciosEditor(form.querySelector("[data-servicios-editor]")) || [];
     modalWrap.innerHTML = `
       <div class="procurement-modal-backdrop" id="reviewCreateBackdrop">
         <div class="procurement-modal" style="width:min(640px,100%)">
@@ -3997,12 +4348,15 @@
             <dl class="contract-dl create-review-dl">
               <div><dt>Título</dt><dd>${escHTML((fd.get("titulo") || "").trim() || "—")}</dd></div>
               <div><dt>Cliente</dt><dd>${escHTML((fd.get("cliente") || "").trim() || "—")}</dd></div>
+              ${!isAdmin && getClienteSolicitantes()[fd.get("solicitante")] ? `<div><dt>Solicitado por</dt><dd>${escHTML(solicitanteTexto(getClienteSolicitantes()[fd.get("solicitante")]))}</dd></div>` : ""}
               ${isAdmin ? `<div><dt>Destino</dt><dd>${escHTML((fd.get("destinatarioFinal") || "").trim() || "—")}</dd></div>
               <div><dt>Proceso</dt><dd>${proceso}</dd></div>` : ""}
               ${nAdj ? `<div><dt>Adjuntos</dt><dd>${nAdj}</dd></div>` : ""}
+              ${isAdmin && notas.length ? `<div><dt>Notas</dt><dd>${notas.map(n => `${escHTML(n.texto.length > 70 ? n.texto.slice(0, 68) + "…" : n.texto)} ${renderVisibilityHint(notaVisibilityText(n.visibleTo))}`).join("<br>")}</dd></div>` : ""}
             </dl>
             <span class="reg-section-label">Suministros</span>
             ${renderCreateSumLinesHTML(readCreateSumLines(), directo)}
+            ${servicios.length ? `<span class="reg-section-label">Servicios adicionales</span><div class="servicios-read">${renderServiciosReadHTML(servicios)}</div>` : ""}
             <p class="create-review-note">${isAdmin ? `Al crearlo, el cliente recibirá un aviso para confirmar que los datos son correctos.` : "SOFEIN revisará la solicitud y te avisará cuando la valide."}</p>
           </div>
           <div class="procurement-modal-footer">
@@ -4049,11 +4403,11 @@
 
   function getProductoCatalogMap() {
     const map = {};
+    // { Traviesas: { "": [], Madera: ["Roble", "Caoba"] } }: detalles por subtipo («» = sin subtipo)
     getActiveProductos().forEach(p => {
-      const tipo = p.tipo || p.etiqueta || p.nombre;
-      const sub = (p.subtipo || "").trim();
-      if (!map[tipo]) map[tipo] = [];
-      if (sub && sub !== "-" && !map[tipo].includes(sub)) map[tipo].push(sub);
+      const subs = map[prodTipo(p)] || (map[prodTipo(p)] = {});
+      const sub = prodSubtipo(p);
+      subs[sub] = uniqueTexts([...(subs[sub] || []), ...(p.detalles || [])]);
     });
     return map;
   }
@@ -4092,18 +4446,20 @@
     const wrap = document.getElementById("suministrosContainer");
     const isBlank = row => !row.querySelector('[name^="suministro_unidades"]').value.trim()
       && !row.querySelector('[name^="suministro_especificaciones"]').value.trim()
-      && !row.querySelector('[name^="suministro_presupuesto"]').value.trim();
+      && !row.querySelector('[name^="suministro_presupuesto"]')?.value.trim();
     (datos.suministros || []).forEach(s => {
       const blank = Array.from(wrap.querySelectorAll(".suministro-item")).find(isBlank);
       const row = blank || addRow();
       const q = name => row.querySelector(`[name^="suministro_${name}"]`);
       const tipoSel = row.querySelector("[data-sum-tipo]");
       const subSel = row.querySelector("[data-sum-subtipo]");
+      const detSel = row.querySelector("[data-sum-detalle]");
       put(tipoSel, s.tipo);
-      subSel.innerHTML = renderSubtipoOptions(tipoSel.value);
-      put(subSel, s.subtipo);
+      refreshRowProducto(row, s);
+      if (subSel.value) put(subSel, subSel.value);
+      if (detSel.value) put(detSel, detSel.value);
       if (s.cantidad) put(q("unidades"), `${fmtNumEs(s.cantidad, 0, 3)} ${s.unidad || "unidades"}`);
-      if (s.importe) put(q("presupuesto"), euros(s.importe));
+      if (directo && s.importe) put(q("presupuesto"), euros(s.importe));
       put(q("fecha"), s.fecha);
       put(q("especificaciones"), s.especificaciones);
       // Un campo vacío nunca se lee como «revisado»: se dice qué falta
@@ -4117,6 +4473,8 @@
       }
     });
     if (!(datos.suministros || []).length) avisos.push("No se ha encontrado ningún suministro en el documento.");
+    if (directo) avisos.push(...(datos.importes || []));
+    else if ((datos.suministros || []).some(s => s.importe)) avisos.push("El documento lleva precios. El estudio no los recoge; siguen en el documento original.");
     return { filled, avisos: [...avisos, ...(datos.dudas || [])] };
   }
 
@@ -4173,10 +4531,18 @@
     });
   }
 
+  // Usuarios de la empresa cliente que pueden figurar como solicitantes (los de «Mi cuenta»)
+  function getClienteSolicitantes() {
+    const cli = DIRECTORIO_CLIENTES.find(c => c.nombre === PLAYERS.cliente.entity);
+    return getOrgUsuarios(cli, "cliente").map(u => ({ nombre: `${u.nombre} ${u.apellidos || ""}`.trim(), cargo: u.cargo || "", email: u.email || "" }));
+  }
+
   function renderCreateExpedienteView(creatorRole, directo = false) {
     const isRoleAdmin = creatorRole === "admin";
     directo = directo && isRoleAdmin;
     createDirectMode = directo;
+    createNotas = [];
+    createNuevos = [];
     const breadcrumbBase = directo
       ? `<a href="#admin/expedientes">Expedientes</a> / <span>Nuevo expediente</span>`
       : isRoleAdmin
@@ -4232,6 +4598,12 @@
                   <input name="cliente" class="create-exp-input" value="Infraestructuras del Norte, S.A." readonly style="opacity:0.85;cursor:not-allowed;background:var(--entity-panel-2)" />
                 `}
               </label>
+              ${isRoleAdmin ? "" : `<label class="create-exp-label">
+                Persona que lo solicita
+                <select name="solicitante" class="create-exp-select" required>
+                  ${getClienteSolicitantes().map((p, i) => `<option value="${i}">${escHTML(p.nombre)}${p.cargo ? ` · ${escHTML(p.cargo)}` : ""}</option>`).join("")}
+                </select>
+              </label>`}
 
               ${isRoleAdmin ? `<label class="create-exp-label">
                 <span>Destinatario final / Administrador de la infraestructura <small class="create-exp-visibility">${icon("lock", 11)} Solo SOFEIN</small></span>
@@ -4246,7 +4618,7 @@
               <span>Proceso <small class="create-exp-visibility">${icon("lock", 11)} Solo SOFEIN</small></span>
               <div class="proceso-radio-row">
                 <label class="proceso-radio"><input type="radio" name="proceso" value="no_convencional" checked /><span><strong>No convencional</strong><small>El cliente elige a qué proveedores pedir oferta y firma el contrato con el proveedor.</small></span></label>
-                <label class="proceso-radio"><input type="radio" name="proceso" value="convencional" /><span><strong>Convencional</strong><small>SOFEIN cotiza, aplica su margen y firma un contrato con cada parte. Cliente y proveedor no se ven.</small></span></label>
+                <label class="proceso-radio"><input type="radio" name="proceso" value="convencional" /><span><strong>Convencional</strong><small>SOFEIN pide las cotizaciones, envía al cliente una única oferta con sus precios y firma un contrato con cada parte. Cliente y proveedor no se ven.</small></span></label>
               </div>
             </div>` : ""}
           </div>
@@ -4258,6 +4630,7 @@
             <div>
               <h3>${icon("box", 18)} 2. Suministros</h3>
             </div>
+            <button type="button" class="admin-quiet-button" id="toggleLotesBtn" hidden>Contraer todos</button>
           </div>
 
           <div id="suministrosContainer" style="display:grid;gap:12px">
@@ -4267,6 +4640,7 @@
           <button class="suministro-add-btn" type="button" id="addSuministroRowBtn">
             ${icon("plus", 14)} Añadir otro suministro al ${directo ? "expediente" : "estudio"}
           </button>
+          ${directo ? renderServiciosEditorHTML([], { proveedores: [], visible: "SOFEIN, el cliente y, en no convencional, el proveedor que lo cobre" }) : ""}
         </section>
 
         <!-- Bloque 3: Notas y adjuntos -->
@@ -4279,18 +4653,20 @@
           </div>
 
           <div style="display:grid;gap:14px">
+            ${isRoleAdmin ? `<div class="create-notas-list" id="createNotasList"></div>` : ""}
             <label class="create-exp-label">
-              <span>Notas del expediente ${isRoleAdmin ? "" : renderVisibilityHint("SOFEIN y tú")}</span>
-              <textarea name="notasExpediente" class="create-exp-input create-exp-textarea" rows="3" placeholder="${isRoleAdmin ? "Notas del expediente. Elige abajo quién puede verlas; sin marcar nada, son una anotación interna de SOFEIN." : "Añade notas o comentarios para SOFEIN."}"></textarea>
+              <span>Notas del ${directo ? "expediente" : "estudio"} ${isRoleAdmin ? "" : renderVisibilityHint("SOFEIN y tú")}</span>
+              <textarea name="notasExpediente" class="create-exp-input create-exp-textarea" rows="3" placeholder="${isRoleAdmin ? "Elige abajo quién puede ver esta nota; sin marcar nada, es una anotación interna de SOFEIN." : "Añade notas o comentarios para SOFEIN."}"></textarea>
             </label>
             ${isRoleAdmin ? `
               <div class="create-exp-visibility-picker">
-                <span>¿Quién puede ver estas notas?</span>
+                <span>¿Quién puede ver esta nota?</span>
                 <label><input type="checkbox" checked disabled /> SOFEIN</label>
                 <label><input type="checkbox" name="notasVisCliente" /> Cliente</label>
                 <label><input type="checkbox" name="notasVisProveedor" /> Proveedor</label>
                 <small class="doc-vis-warning" hidden></small>
               </div>
+              <button type="button" class="admin-quiet-button create-nota-save" id="saveNotaBtn">${icon("plus", 13)} Guardar y añadir otra nota</button>
             ` : ""}
 
             ${renderCreateAttachHTML("general", isRoleAdmin)}
@@ -4335,7 +4711,7 @@
     { id: "peticion_cotizaciones", num: 3, title: "3. Cotización - Proveedores" },
     { id: "comparativa", num: 4, title: "4. Selección - Cliente" }
   ];
-  // Proceso convencional (§11): SOFEIN cotiza, elige proveedor y aplica su margen; el cliente solo ve la oferta de SOFEIN
+  // Proceso convencional (§11): SOFEIN cotiza, elige proveedor y pone el precio; el cliente solo ve la oferta de SOFEIN
   const SELECTOR_STEPS_CONV = [
     { id: "preseleccion", num: 1, title: "1. Cotización - Proveedores" },
     { id: "peticion_cotizaciones", num: 2, title: "2. Selección - SOFEIN" },
@@ -4344,11 +4720,21 @@
   const getSelectorSteps = exp => (isConvencional(exp) ? SELECTOR_STEPS_CONV : SELECTOR_STEPS);
   const PAYMENT_OPTIONS = ["60 días fecha factura", "60 días confirming", "90 días confirming", "30 días transferencia"];
 
-  const formatEuro = n => fmtNumEs(n, 0, 2) + " €";
+  const formatEuro = n => fmtNumEs(n, Number.isInteger(Number(n)) ? 0 : 2, 2) + " €";
   const formatEuroUnit = n => fmtNumEs(n, 2, 2) + " €";
   const sumTipoKey = sum => String(sum?.tipo || "otros").toLowerCase();
-  const getSumUnidadesNum = sum => sum?.unidadesNum || parseInt(String(sum?.unidades || "").replace(/\D/g, ""), 10) || 1;
-  const getProveedorConformidades = prv => (prv?.conformidades && prv.conformidades.length ? prv.conformidades : (prv?.homologaciones || []));
+  const getSumUnidadesNum = sum => sum?.unidadesNum || parseCantidad(sum?.unidades) || 1;
+  const getConformidadesGenerales = prv => (prv?.conformidades && prv.conformidades.length ? prv.conformidades : (prv?.homologaciones || []));
+  // Cumplimientos que el proveedor solo acredita para un producto concreto (además de los generales)
+  const getConformidadesProducto = (prv, tipoKey) => ((prv?.suministrosCondiciones || {})[tipoKey] || {}).conformidades || [];
+  const getProveedorConformidades = (prv, sum = null) => uniqueTexts([...getConformidadesGenerales(prv), ...(sum ? getConformidadesProducto(prv, sumTipoKey(sum)) : [])]);
+  const getAllConformidades = prv => uniqueTexts([...getConformidadesGenerales(prv), ...Object.keys(prv?.suministrosCondiciones || {}).flatMap(k => getConformidadesProducto(prv, k))]);
+
+  // Nota interna de la ficha: icono con el texto al pasar el ratón (o al enfocar). Solo la ve SOFEIN.
+  function renderNotaInternaHint(entity) {
+    if (activeRole !== "admin" || !entity || !entity.notasInternas) return "";
+    return `<span class="nota-interna" tabindex="0" role="note" aria-label="Nota interna: ${escHTML(entity.notasInternas)}">${icon("edit", 11)} Nota interna<span class="nota-interna-pop" aria-hidden="true"><small>${icon("lock", 10)} Solo SOFEIN</small>${escHTML(entity.notasInternas)}</span></span>`;
+  }
 
   function getProveedorCondiciones(prv, sum) {
     const c = (prv?.suministrosCondiciones || {})[sumTipoKey(sum)] || {};
@@ -4371,7 +4757,7 @@
     const total = Math.round(budget * [1, 1.04, 0.97, 1.08][idx % 4]);
     const fecha = sum.fechaEntregaIso ? new Date(sum.fechaEntregaIso) : new Date();
     fecha.setDate(fecha.getDate() + [-4, 3, -7, 0][idx % 4]);
-    const conf = getProveedorConformidades(prv);
+    const conf = getProveedorConformidades(prv, sum);
     return {
       proveedorId: prv.id,
       nombre: prv.nombre,
@@ -4381,6 +4767,8 @@
       precioTotal: total,
       fechaEntregaIso: fecha.toISOString().slice(0, 10),
       condicionesPago: getProveedorCondiciones(prv, sum).condicionesPago,
+      // En no convencional el proveedor puede cotizar servicios además del suministro
+      servicios: idx % 4 === 1 && !isConvencional(EXPEDIENTES.find(e => e.id === sum.expId)) ? [{ nombre: "Transporte a obra", precio: Math.max(300, Math.round(total * 0.02 / 50) * 50) }] : [],
       validezDias: [45, 60, 45, 90][idx % 4],
       conformidades: conf.slice(0, Math.max(1, conf.length - (idx % 2))),
       estado: "enviada",
@@ -4388,19 +4776,229 @@
     };
   }
 
-  // Proceso convencional: SOFEIN elige una oferta, aplica su margen y envía al cliente una versión de su oferta
-  function buildOfertaVersion(q, margenPct, v, fecha) {
-    const coste = q.precioTotal || 0;
-    const pct = Math.max(0, Number(margenPct) || 0);
-    return {
-      v, coste, margenPct: pct,
-      precio: Math.round(coste * (1 + pct / 100)),
+  /* ---------- Oferta única de SOFEIN (proceso convencional) ----------
+     Una sola oferta por estudio, con una línea por suministro y servicios adicionales. SOFEIN ve el coste de
+     cada proveedor y escribe a mano el precio al cliente. Vive en exp.ofertaSofein; cada suministro lleva una
+     copia de su línea en matching.ofertaSofein, que es lo que leen contratos y estados. */
+  const getConvOferta = exp => (exp && exp.ofertaSofein && exp.ofertaSofein.versiones.slice(-1)[0]) || null;
+  // Suministros que entran en la oferta: los que siguen abiertos y aún no tienen contrato
+  const getConvOfferSums = exp => SUMINISTROS.filter(s => s.expId === exp.id && (s.faseActual ?? 0) <= 1 && (!s.estado || s.estado === "activo"));
+  const getQuotesValidadas = m => (m.proveedoresSeleccionadosPorCliente || []).map(id => m.cotizaciones[id]).filter(q => q && q.estado !== "pendiente" && q.validacion === "validada");
+  const canPrepararConvOferta = exp => {
+    const of = getConvOferta(exp);
+    return isConvencional(exp) && (!of || of.estado === "cambios") && getConvOfferSums(exp).some(s => getQuotesValidadas(ensureSuministroMatching(exp, s)).length);
+  };
+  const sumaPrecios = list => Math.round(list.reduce((t, x) => t + (Number(x.precio) || 0), 0) * 100) / 100;
+
+  /* Servicios adicionales: conceptos con precio que no son suministros y no llevan cotización de proveedor.
+     - Convencional: van en la oferta de SOFEIN.
+     - No convencional: los cobra el proveedor, que los pone en su cotización (q.servicios) y pasan a su contrato
+       (sum.servicios). SOFEIN puede añadir los que cobre él (exp.servicios), fuera de ese contrato.
+     - Expediente desde cero: exp.servicios. En no convencional, cada uno dice quién lo cobra (`cobra`). */
+  const SERVICIO_TRATAMIENTO = "Tratamiento de la madera"; // servicio, no suministro (Guillermo, 23 dic)
+  const SERVICIOS_SUGERIDOS = ["Transporte a obra", "Logística", SERVICIO_TRATAMIENTO, "Descarga y acopio en obra", "Almacenaje", "Inspección en fábrica"];
+  const renderServiciosDatalist = id => `<datalist id="${id}">${SERVICIOS_SUGERIDOS.map(x => `<option value="${x}"></option>`).join("")}</datalist>`;
+
+  const getQuoteTotal = q => sumaPrecios([{ precio: q.precioTotal }, ...(q.servicios || [])]);
+  // Como parseBudgetNumber, pero conserva los céntimos
+  const parseEuros = txt => Number((String(txt || "").match(/\d[\d.]*(,\d{1,2})?/) || ["0"])[0].replace(/\./g, "").replace(",", ".")) || 0;
+  // Los que cobra SOFEIN en un estudio no convencional se enseñan (y suman) una sola vez: en su primer expediente
+  const getServiciosSofein = view => (view.origen !== "directo" && !isConvencional(view) && (view._xpNum || 1) === 1 ? view.servicios || [] : []);
+
+  // Los que ve cada perfil en la ficha. El proveedor, solo los que cobra él; el destinatario, ninguno
+  function getExpServicios(view, role = activeRole) {
+    if (role === "destinatario") return [];
+    const isPrv = role === "proveedor";
+    if (view.origen === "directo") {
+      const list = view.servicios || [];
+      return isPrv ? list.filter(x => isSuministroOfActiveProveedor({ proveedor: x.cobra })) : list;
+    }
+    if (isConvencional(view)) {
+      const of = isPrv ? null : getConvOferta(view);
+      return of && of.estado === "aceptada" ? of.servicios : [];
+    }
+    const delPrv = (view._pageSums || []).filter(s => !isPrv || isSuministroOfActiveProveedor(s)).flatMap(s => s.servicios || []);
+    return isPrv ? delPrv : [...delPrv, ...getServiciosSofein(view)];
+  }
+  // Presupuesto de un expediente creado desde cero: suministros + servicios
+  function recalcPresupuestoDirecto(exp) {
+    const sums = SUMINISTROS.filter(s => s.expId === exp.id).map(s => ({ precio: parseEuros(s.presupuesto) }));
+    const total = sumaPrecios([...sums, ...(exp.servicios || [])]);
+    if (total) exp.presupuestoTotal = formatEuro(total);
+  }
+
+  // Editor de servicios (crear expediente, ventana de edición y cotización del proveedor).
+  // proveedores: con lista, cada fila lleva «quién lo cobra» (expediente desde cero, no convencional)
+  const renderCobraOptions = (proveedores, cobra) => [
+    ...(proveedores.length ? proveedores : [""]).map(p => `<option value="${escHTML(p)}" ${p === cobra ? "selected" : ""}>Lo cobra ${escHTML(p || "el proveedor")}</option>`),
+    `<option value="${SOFEIN_PARTE.nombre}" ${cobra === SOFEIN_PARTE.nombre ? "selected" : ""}>Lo cobra ${SOFEIN_PARTE.nombre}</option>`
+  ].join("");
+  const renderServicioRowHTML = (x = { nombre: "", precio: "" }, proveedores = null) => `
+    <div class="conv-service-row ${proveedores ? "has-cobra" : ""}" data-servicio-row>
+      <input class="create-exp-input" data-conv-serv-name data-servicio-nombre list="serviciosList" maxlength="120" value="${escHTML(x.nombre)}" placeholder="Ej: Transporte a obra" aria-label="Servicio" />
+      ${proveedores ? `<select class="create-exp-select" data-servicio-cobra aria-label="Quién cobra el servicio">${renderCobraOptions(proveedores, x.cobra)}</select>` : ""}
+      <input type="number" class="create-exp-input" data-servicio-precio min="0.01" step="0.01" inputmode="decimal" value="${x.precio}" placeholder="Precio (€)" aria-label="Precio del servicio" />
+      <button class="admin-quiet-button" type="button" data-servicio-del aria-label="Quitar servicio">${icon("x", 13)}</button>
+    </div>`;
+  const renderServiciosEditorHTML = (list = [], { proveedores = null, texto = "Transporte, logística, tratamiento de la madera u otros que no son suministros.", visible = "SOFEIN y el cliente" } = {}) => `
+    <div class="conv-services" data-servicios-editor ${proveedores ? `data-cobra="${escHTML(JSON.stringify(proveedores))}"` : ""}>
+      <div class="conv-line-head"><strong>Servicios adicionales</strong><small>${texto} ${renderVisibilityHint(visible)}</small></div>
+      <div class="servicios-rows" data-servicios-rows>${list.map(x => renderServicioRowHTML(x, proveedores)).join("")}</div>
+      ${renderServiciosDatalist("serviciosList")}
+      <div class="conv-service-actions"><button class="admin-quiet-button" type="button" data-servicio-add>${icon("plus", 13)} Añadir servicio</button></div>
+    </div>`;
+  function bindServiciosEditor(box) {
+    if (!box) return;
+    const rows = box.querySelector("[data-servicios-rows]");
+    box.querySelector("[data-servicio-add]").addEventListener("click", () => {
+      rows.insertAdjacentHTML("beforeend", renderServicioRowHTML(undefined, box.dataset.cobra ? JSON.parse(box.dataset.cobra) : null));
+      rows.lastElementChild.querySelector("[data-servicio-nombre]").focus();
+    });
+    rows.addEventListener("click", e => {
+      const del = e.target.closest("[data-servicio-del]");
+      if (!del) return;
+      del.closest("[data-servicio-row]").remove();
+      box.dispatchEvent(new Event("input", { bubbles: true })); // recalcula los totales que dependen de la lista
+    });
+  }
+  // Crear expediente: los que pueden cobrar son los proveedores elegidos en los suministros. En convencional, solo SOFEIN
+  function bindServiciosCobra(form) {
+    const box = form?.querySelector("[data-servicios-editor][data-cobra]");
+    if (!box) return;
+    const sync = () => {
+      const prvs = [...new Set(Array.from(form.querySelectorAll("[data-sum-proveedor]")).map(x => x.value).filter(Boolean))];
+      box.dataset.cobra = JSON.stringify(prvs);
+      box.classList.toggle("is-conv", form.elements.proceso.value === "convencional");
+      box.querySelectorAll("[data-servicio-cobra]").forEach(sel => { sel.innerHTML = renderCobraOptions(prvs, sel.value); });
+    };
+    form.addEventListener("change", e => { if (e.target.matches('[data-sum-proveedor], [name="proceso"]')) sync(); });
+    // Quitar un suministro o rellenar desde documento no lanza «change»
+    form.addEventListener("submit", sync, true);
+    box.addEventListener("focusin", e => { if (e.target.matches("[data-servicio-cobra]")) sync(); });
+    sync();
+  }
+  // Devuelve null (y avisa) si a una fila le falta el nombre o el precio; las vacías no cuentan
+  function readServiciosEditor(box) {
+    if (!box) return [];
+    const rows = Array.from(box.querySelectorAll("[data-servicio-row]")).map(r => {
+      const nombre = r.querySelector("[data-servicio-nombre]");
+      const precio = r.querySelector("[data-servicio-precio]");
+      return { r, nombre, precio, n: nombre.value.trim(), p: Math.round((parseFloat(precio.value) || 0) * 100) / 100 };
+    }).filter(x => x.n || x.precio.value);
+    const mal = rows.find(x => !x.n || x.p <= 0);
+    if (mal) {
+      showToast("⚠️ Cada servicio necesita nombre y precio");
+      (mal.n ? mal.precio : mal.nombre).focus();
+      return null;
+    }
+    return rows.map(x => {
+      const cobra = box.classList.contains("is-conv") ? "" : x.r.querySelector("[data-servicio-cobra]")?.value;
+      return { nombre: x.n, precio: x.p, ...(cobra ? { cobra } : {}) };
+    });
+  }
+  // Precio de una cotización: con servicios, se separa el suministro de lo demás
+  const renderQuoteTotalItems = q => (q.servicios || []).length ? `
+    <div class="selector-info-item"><span>Precio del suministro</span><strong>${formatEuro(q.precioTotal)}</strong></div>
+    <div class="selector-info-item"><span>Total con servicios</span><strong>${formatEuro(getQuoteTotal(q))}</strong></div>
+    <div class="selector-info-item is-wide"><span>Servicios adicionales</span><div class="servicios-read">${renderServiciosReadHTML(q.servicios)}</div></div>`
+    : `<div class="selector-info-item"><span>Precio total</span><strong>${formatEuro(q.precioTotal)}</strong></div>`;
+  const renderServiciosReadHTML = list => list.map(x => `<div class="conv-service-read"><span>${escHTML(x.nombre)}${x.cobra ? ` <small>· lo cobra ${escHTML(x.cobra)}</small>` : ""}</span><strong>${formatEuro(x.precio)}</strong></div>`).join("");
+
+  function openServiciosModal(exp) {
+    const modalWrap = document.getElementById("modalContainer");
+    if (!modalWrap) return;
+    const directo = exp.origen === "directo";
+    const enEstudio = !directo && !SUMINISTROS.some(s => s.expId === exp.id && sumPageOf(s, exp) === "expediente");
+    const editorOpts = directo
+      ? { proveedores: isConvencional(exp) ? null : [...new Set(SUMINISTROS.filter(s => s.expId === exp.id).map(s => s.proveedor))], visible: isConvencional(exp) ? "SOFEIN y el cliente" : "SOFEIN, el cliente y el proveedor que lo cobre" }
+      : { texto: "Solo los que cobra SOFEIN al cliente. Los del proveedor van en su cotización." };
+    modalWrap.innerHTML = `
+      <div class="procurement-modal-backdrop" id="serviciosBackdrop">
+        <div class="procurement-modal" style="width:min(640px,100%)">
+          <div class="procurement-modal-head">
+            <div><h3>Servicios adicionales de ${exp.id}</h3></div>
+            <button type="button" data-servicios-close aria-label="Cerrar">×</button>
+          </div>
+          <div class="procurement-modal-body">${renderServiciosEditorHTML(exp.servicios || [], editorOpts)}</div>
+          <div class="procurement-modal-footer">
+            <button class="admin-quiet-button" type="button" data-servicios-close>Cancelar</button>
+            <button class="admin-primary-button" type="button" id="saveServiciosBtn">${icon("check", 14)} Guardar servicios</button>
+          </div>
+        </div>
+      </div>`;
+    const back = document.getElementById("serviciosBackdrop");
+    const editor = back.querySelector("[data-servicios-editor]");
+    const close = () => { modalWrap.innerHTML = ""; };
+    bindServiciosEditor(editor);
+    back.addEventListener("click", e => { if (e.target === back || e.target.closest("[data-servicios-close]")) close(); });
+    document.getElementById("saveServiciosBtn").addEventListener("click", () => {
+      const leidos = readServiciosEditor(editor);
+      if (!leidos) return;
+      const antes = exp.servicios || [];
+      const list = directo ? leidos : leidos.map(x => ({ ...x, cobra: SOFEIN_PARTE.nombre }));
+      if (JSON.stringify(list) === JSON.stringify(antes)) { close(); return; }
+      exp.servicios = list;
+      if (directo) recalcPresupuestoDirecto(exp);
+      else if (parseEuros(exp.presupuestoTotal)) exp.presupuestoTotal = formatEuro(Math.round((parseEuros(exp.presupuestoTotal) + sumaPrecios(list) - sumaPrecios(antes)) * 100) / 100);
+      const resumen = l => l.map(x => `${x.nombre}: ${formatEuro(x.precio)}`).join(" · ") || "Sin servicios adicionales";
+      const detalle = resumen(list);
+      addExpedienteCambioLog(exp, { tipo: "Servicios", suministro: "General", titulo: "SOFEIN actualiza los servicios adicionales", detalle, soloAdmin: true });
+      pushAutoNotice({
+        exp, roles: ["cliente"], categoria: "Servicios",
+        titulo: `SOFEIN ha actualizado los servicios adicionales de ${exp.id}`,
+        descripcion: `${detalle}.${directo ? ` Presupuesto: ${exp.presupuestoTotal}.` : " Los cobra SOFEIN."}`,
+        accion: enEstudio ? "Ver estudio" : "Ver expediente", ruta: enEstudio ? `estudios/${exp.id}` : null
+      });
+      const delPrv = l => l.filter(x => isSuministroOfActiveProveedor({ proveedor: x.cobra }));
+      if (JSON.stringify(delPrv(list)) !== JSON.stringify(delPrv(antes))) pushAutoNotice({
+        exp, roles: ["proveedor"], categoria: "Servicios",
+        titulo: `SOFEIN ha actualizado los servicios que cobras en ${exp.id}`,
+        descripcion: `${resumen(delPrv(list))}.`,
+        accion: "Ver expediente"
+      });
+      close();
+      showToast("✓ Servicios guardados. El cliente ha recibido un aviso.");
+      renderApp();
+    });
+  }
+
+  // items: [{ sum, q, precio }] · servicios: [{ nombre, precio }]
+  function buildOfertaVersion(items, servicios, v, fecha) {
+    const lineas = items.map(({ sum, q, precio }) => ({
+      sumId: sum.id, proveedorId: q.proveedorId, proveedorNombre: q.nombre,
+      coste: q.precioTotal || 0, precio: Number(precio) || 0,
       fechaEntregaIso: q.fechaEntregaIso || "",
       condicionesPago: q.condicionesPago || "Según acuerdo marco",
-      conformidades: (q.conformidades || []).slice(),
-      fecha, estado: "enviada", comentarioCliente: ""
-    };
+      conformidades: (q.conformidades || []).slice()
+    }));
+    return { v, fecha, estado: "enviada", comentarioCliente: "", lineas, servicios, total: sumaPrecios([...lineas, ...servicios]) };
   }
+
+  // Copia la línea de cada suministro en su matching. Los servicios van con el primero (contrato comercial)
+  function syncConvOferta(exp) {
+    const of = getConvOferta(exp);
+    if (!of) return;
+    of.lineas.forEach(l => {
+      const sum = SUMINISTROS.find(s => s.id === l.sumId);
+      if (!sum) return;
+      const versiones = exp.ofertaSofein.versiones
+        .filter(x => x.lineas.some(y => y.sumId === l.sumId))
+        .map(x => ({ ...x.lineas.find(y => y.sumId === l.sumId), v: x.v, fecha: x.fecha, estado: x.estado, comentarioCliente: x.comentarioCliente, servicios: x.lineas[0].sumId === l.sumId ? x.servicios : [] }));
+      ensureSuministroMatching(exp, sum).ofertaSofein = { proveedorId: l.proveedorId, proveedorNombre: l.proveedorNombre, estado: of.estado, versiones };
+    });
+  }
+
+  // Lo que SOFEIN va escribiendo en el formulario, para no perderlo al cambiar de suministro o de paso
+  function getOfertaDraft(exp) {
+    const last = getConvOferta(exp);
+    const base = last ? last.v : 0;
+    if (!exp.ofertaBorrador || exp.ofertaBorrador.base !== base) {
+      exp.ofertaBorrador = { base, picks: {}, precios: {}, servicios: last ? last.servicios.map(x => ({ ...x })) : [] };
+      (last ? last.lineas : []).forEach(l => { exp.ofertaBorrador.picks[l.sumId] = l.proveedorId; exp.ofertaBorrador.precios[l.sumId] = l.precio; });
+    }
+    return exp.ofertaBorrador;
+  }
+  const getOfertaPick = (draft, sum, quotes) => quotes.find(q => q.proveedorId === draft.picks[sum.id]) || quotes.slice().sort((a, b) => a.precioTotal - b.precioTotal)[0];
 
   const emptyQuote = prv => ({ proveedorId: prv.id, nombre: prv.nombre, cif: prv.cif, sede: prv.sede, estado: "pendiente" });
 
@@ -4423,9 +5021,11 @@
       adjudicacionConfirmadaCliente: false
     };
     if (done) {
-      const winner = DIRECTORIO_PROVEEDORES.find(p => p.nombre === sum.proveedor) || cands[0];
+      const winner = DIRECTORIO_PROVEEDORES.find(p => p.nombre === sum.proveedor)
+        || { id: "EXTERNO", nombre: sum.proveedor || "Por determinar", cif: "—", sede: "—", conformidades: [] }; // contratado con alguien que no está en el directorio
       const q = buildDemoQuote(winner, sum, 0);
       q.precioTotal = parseBudgetNumber(sum.presupuesto) || q.precioTotal;
+      q.servicios = [];
       q.precioUnitario = Math.round((q.precioTotal / getSumUnidadesNum(sum)) * 100) / 100;
       q.estado = "enviada";
       m.proveedoresPreseleccionadosPorAdmin = [...new Set([winner.id, ...m.proveedoresPreseleccionadosPorAdmin])];
@@ -4435,11 +5035,12 @@
       m.requisitosExigidosCliente = q.conformidades.slice(0, 2);
       m.seleccionClienteEnviada = true;
       m.adjudicacionConfirmadaCliente = true;
-    } else if (sum.id === "SUM-13") {
-      // Demo convencional: SOFEIN ha pedido y validado las ofertas y ha enviado al cliente su oferta (v1)
-      const pedidos = [...new Set([SELECTOR_MY_PROVIDER_ID, ...ids.slice(0, 3)])];
+    } else if (exp.id === "SFN-2026-R7C2" && ["SUM-13", "SUM-14"].includes(sum.id)) {
+      // Demo convencional: ofertas pedidas y validadas; SOFEIN ha enviado al cliente una única oferta (v1) con los dos suministros
+      const pedidos = [...new Set([SELECTOR_MY_PROVIDER_ID, ...[...ids].sort().slice(0, 3)])];
       m.proveedoresPreseleccionadosPorAdmin = pedidos;
       m.proveedoresSeleccionadosPorCliente = pedidos;
+      m.seleccionClienteEnviada = true;
       pedidos.forEach((pid, i) => {
         const prv = DIRECTORIO_PROVEEDORES.find(p => p.id === pid);
         if (!prv) return;
@@ -4447,12 +5048,21 @@
         q.validacion = "validada";
         m.cotizaciones[pid] = q;
       });
-      const q = m.cotizaciones[SELECTOR_MY_PROVIDER_ID];
-      m.ofertaSofein = { proveedorId: q.proveedorId, proveedorNombre: q.nombre, estado: "enviada", versiones: [buildOfertaVersion(q, 12, 1, "02 dic 2026")] };
       m.faseSelector = "oferta_cliente";
+      sum.matching = m;
+      const sums = ["SUM-13", "SUM-14"].map(id => SUMINISTROS.find(s => s.id === id && s.expId === exp.id)).filter(Boolean);
+      sums.forEach(s => ensureSuministroMatching(exp, s));
+      if (!exp.ofertaSofein) {
+        const precios = { "SUM-13": 107500, "SUM-14": 80900 };
+        exp.ofertaSofein = { versiones: [buildOfertaVersion(
+          sums.map(s => ({ sum: s, q: s.matching.cotizaciones[SELECTOR_MY_PROVIDER_ID], precio: precios[s.id] })),
+          [{ nombre: "Transporte y descarga en obra", precio: 4800 }], 1, "02 dic 2026")] };
+        syncConvOferta(exp);
+      }
+      return m;
     } else if (sum.id === "SUM-08") {
       // Demo: SUM-08 (Placas) ya en cotización; IberRail tiene la petición pendiente de responder
-      const pedidos = [...new Set([...ids.slice(0, 2), SELECTOR_MY_PROVIDER_ID])];
+      const pedidos = [...new Set([...[...ids].sort().slice(0, 2), SELECTOR_MY_PROVIDER_ID])];
       m.proveedoresPreseleccionadosPorAdmin = [...new Set([...m.proveedoresPreseleccionadosPorAdmin, ...pedidos])];
       m.proveedoresSeleccionadosPorCliente = pedidos;
       m.seleccionClienteEnviada = true;
@@ -4514,9 +5124,10 @@
     const units = getSumUnidadesNum(sum);
     const oferta = conv ? getOfertaVigente(m) : null;
     const venta = oferta ? oferta.precio : coste;
+    const servicios = (oferta && oferta.servicios) || [];
     const base = {
       estado: "borrador",
-      caracteristicas: { tipo: sum.tipo, subtipo: sum.subtipo || "", descripcion: sum.descripcion || sum.especificaciones || "", unidades: sum.unidades || "" },
+      caracteristicas: { tipo: sum.tipo, subtipo: sum.subtipo || "", detalle: sum.detalle || "", descripcion: sum.descripcion || sum.especificaciones || "", unidades: sum.unidades || "" },
       adjuntos,
       cumplimientos: (m.requisitosExigidosCliente && m.requisitosExigidosCliente.length ? m.requisitosExigidosCliente : (q && q.conformidades) || []).slice(),
       firmas: {},
@@ -4534,10 +5145,10 @@
     const cliParte = { nombre: exp.cliente, cif: cli ? cli.cif : "" };
     const prvParte = { nombre: winner ? winner.nombre : prvName, cif: winner ? winner.cif : "" };
     if (!conv) {
-      return [{ ...base, id: "suministro", titulo: "Contrato de suministro", codigo: codeBase, firmantes: ["cliente", "proveedor"], partes: { cliente: cliParte, proveedor: prvParte }, acuerdo: acuerdo(coste) }];
+      return [{ ...base, id: "suministro", titulo: "Contrato de suministro", codigo: codeBase, firmantes: ["cliente", "proveedor"], partes: { cliente: cliParte, proveedor: prvParte }, acuerdo: { ...acuerdo(coste), precioSuministro: coste, servicios: (q && q.servicios) || [], precioTotal: q ? getQuoteTotal({ ...q, precioTotal: coste }) : coste } }];
     }
     return [
-      { ...base, id: "comercial", titulo: "Contrato comercial", codigo: `${codeBase}-C`, firmantes: ["cliente", "sofein"], partes: { cliente: cliParte, sofein: SOFEIN_PARTE }, acuerdo: acuerdo(venta), firmas: {} },
+      { ...base, id: "comercial", titulo: "Contrato comercial", codigo: `${codeBase}-C`, firmantes: ["cliente", "sofein"], partes: { cliente: cliParte, sofein: SOFEIN_PARTE }, acuerdo: { ...acuerdo(venta), precioSuministro: venta, servicios, precioTotal: sumaPrecios([{ precio: venta }, ...servicios]) }, firmas: {} },
       { ...base, id: "fabricacion", titulo: "Contrato de fabricación", codigo: `${codeBase}-F`, firmantes: ["sofein", "proveedor"], partes: { sofein: SOFEIN_PARTE, proveedor: prvParte }, acuerdo: acuerdo(coste), firmas: {}, adjuntos: adjuntos.slice() }
     ];
   }
@@ -4631,14 +5242,16 @@
           <div class="contract-block">
             <span class="reg-section-label">Características del suministro</span>
             <dl class="contract-dl">
-              <div><dt>Tipo</dt><dd>${escHTML(c.caracteristicas.tipo)}${c.caracteristicas.subtipo ? ` › ${escHTML(c.caracteristicas.subtipo)}` : ""}</dd></div>
+              <div><dt>Tipo</dt><dd>${escHTML(productoLabel(c.caracteristicas))}</dd></div>
               ${c.caracteristicas.descripcion ? `<div><dt>Descripción</dt><dd>${escHTML(c.caracteristicas.descripcion)}</dd></div>` : ""}
-              <div><dt>Unidades</dt><dd>${escHTML(c.caracteristicas.unidades || "—")}</dd></div>
+              <div><dt>${getUnidadInfo(c.caracteristicas.tipo).label}</dt><dd>${escHTML(c.caracteristicas.unidades || "—")}</dd></div>
             </dl>
           </div>
           <div class="contract-block">
             <span class="reg-section-label">Acuerdo de pedido</span>
             <dl class="contract-dl">
+              ${(c.acuerdo.servicios || []).length ? `<div><dt>Precio del suministro</dt><dd>${formatEuro(c.acuerdo.precioSuministro)}</dd></div>
+              ${c.acuerdo.servicios.map(x => `<div><dt>${escHTML(x.nombre)}</dt><dd>${formatEuro(x.precio)}</dd></div>`).join("")}` : ""}
               <div><dt>Precio total</dt><dd>${c.acuerdo.precioTotal ? formatEuro(c.acuerdo.precioTotal) : "Por acordar"}</dd></div>
               <div><dt>Precio unitario</dt><dd>${c.acuerdo.precioUnitario ? formatEuroUnit(c.acuerdo.precioUnitario) : "—"}</dd></div>
               <div><dt>Entrega acordada</dt><dd>${escHTML(fechaEntrega)}</dd></div>
@@ -4916,7 +5529,7 @@
         <div class="selector-info-grid">
           ${item("Tipo", `${icon(getSuministroTypeIcon(sum.tipo, sum.descripcion), 13)} ${escHTML(sum.tipo)}`)}
           ${item("Código de suministro", sum.id)}
-          ${item("Unidades", escHTML(sum.unidades || "—"))}
+          ${item(getUnidadInfo(sum.tipo).label, escHTML(sum.unidades || "—"))}
           ${item("Fecha solicitada (cliente)", sum.fechaEntrega || "—")}
           ${item("Expediente", exp.id)}
           ${item("Nombre del expediente", escHTML(getExpVisualMeta(exp).tituloGenerico))}
@@ -4924,6 +5537,7 @@
           ${canRoleSeeDestino(activeRole) ? item("Destino", escHTML(sum.destino || exp.destinatarioFinal)) : ""}
           ${item("Descripción", escHTML(sum.descripcion || sum.especificaciones || "—"), true)}
           ${item("Especificaciones", escHTML(sum.especificaciones || "—"), true)}
+          ${activeRole === "admin" && sum.notasInternas ? item(`Notas internas ${SOLO_SOFEIN_TAG}`, escHTML(sum.notasInternas), true) : ""}
         </div>
         <div class="selector-info-attachments">
           <span class="reg-section-label">${icon("file", 13)} Adjuntos del suministro</span>
@@ -4941,6 +5555,7 @@
 
   function renderSelectorProviderCard(prv, sum, checkboxHTML, extraHTML = "") {
     const cond = getProveedorCondiciones(prv, sum);
+    const propias = getConformidadesProducto(prv, sumTipoKey(sum));
     return `
       <article class="selector-provider-card ${/checked/.test(checkboxHTML) ? "is-selected" : ""}">
         <div class="selector-card-head">
@@ -4948,8 +5563,10 @@
             <strong style="font-size:0.95rem;color:var(--entity-text);display:block">${escHTML(prv.nombre)}</strong>
             <small style="color:var(--entity-muted);font-size:0.72rem">${escHTML(prv.sede)} · CIF ${prv.cif}</small>
           </div>
+          ${renderNotaInternaHint(prv)}
         </div>
-        ${renderConformidadTags(getProveedorConformidades(prv))}
+        ${renderConformidadTags(getConformidadesGenerales(prv))}
+        ${propias.length ? `<div class="selector-conf-producto"><span>Para ${escHTML(sumTipoKey(sum))}</span>${renderConformidadTags(propias)}</div>` : ""}
         <div class="selector-metrics-row">
           <div class="selector-metric-item">
             <span>Plazo medio</span>
@@ -5044,6 +5661,8 @@
     return `<small class="create-exp-visibility">${icon("eye", 11)} Lo verán: ${escHTML(text)}</small>`;
   }
 
+  const SOLO_SOFEIN_TAG = `<small class="create-exp-visibility">${icon("lock", 11)} Solo SOFEIN</small>`;
+
   function renderSelNoteBox({ field, ref, editable, hidden = false, label, hint = "", placeholder = "", value = "", visibility = "" }) {
     if (hidden) return "";
     if (!editable) {
@@ -5072,83 +5691,177 @@
     return `<span class="entity-status ${meta.cls}"><i></i>${role === "cliente" ? meta.cliente : meta.admin}</span>`;
   };
 
-  // Formulario de SOFEIN: elige una oferta validada, aplica su margen y envía su oferta (o una nueva versión)
-  function renderConvOfertaForm(exp, sum, m, ref, open) {
-    const versiones = (m.ofertaSofein && m.ofertaSofein.versiones) || [];
-    const last = versiones[versiones.length - 1] || null;
-    const newVersion = !!last;
-    if (!open && !newVersion) return selectorActionBar("Oferta enviada al cliente", "", `<span class="dossier-chip complete">Oferta enviada</span>`);
-    if (!open && last && last.estado !== "cambios") return selectorActionBar("Oferta enviada al cliente", `Versión ${last.v} · ${formatEuro(last.precio)}`, `<span class="dossier-chip complete">Oferta enviada</span>`);
-    const quotes = (m.proveedoresSeleccionadosPorCliente || [])
-      .map(id => m.cotizaciones[id])
-      .filter(q => q && q.estado !== "pendiente" && q.validacion === "validada");
-    if (!quotes.length) {
-      return selectorActionBar("Oferta de SOFEIN al cliente", "Valida al menos una oferta para preparar la oferta al cliente. El cliente no verá a los proveedores.", `<span class="dossier-chip">Valida al menos una oferta</span>`);
-    }
-    const pickId = (m.ofertaSofein && quotes.some(q => q.proveedorId === m.ofertaSofein.proveedorId))
-      ? m.ofertaSofein.proveedorId
-      : quotes.slice().sort((a, b) => a.precioTotal - b.precioTotal)[0].proveedorId;
-    const pick = quotes.find(q => q.proveedorId === pickId);
-    const margen = last ? last.margenPct : 10;
+  // SOFEIN puede seguir pidiendo y validando ofertas mientras el cliente no haya decidido
+  const canGestionarOfertas = m => m.faseSelector === "peticion_cotizaciones"
+    || (m.faseSelector === "comparativa" && !m.adjudicacionConfirmadaCliente)
+    || (m.faseSelector === "oferta_cliente" && (getOfertaVigente(m) || {}).estado !== "aceptada");
+
+  // Añadir proveedores después de haber pedido las cotizaciones (los dos procesos)
+  function renderAddProvidersHTML(m, sum, ref) {
+    const pedidos = new Set(m.proveedoresSeleccionadosPorCliente || []);
+    const key = sumTipoKey(sum);
+    const hace = p => (p.suministros || []).some(x => String(x).toLowerCase() === key);
+    const resto = DIRECTORIO_PROVEEDORES.filter(p => !pedidos.has(p.id)).sort((a, b) => hace(b) - hace(a) || a.nombre.localeCompare(b.nombre, "es"));
     return `
-      <section class="conv-offer-form">
-        <div class="conv-offer-form-head">
-          <strong>${newVersion ? `Nueva versión de la oferta (v${last.v + 1})` : "Oferta de SOFEIN al cliente"}</strong>
-          <small>Elige la oferta del proveedor, aplica el margen de SOFEIN y envía al cliente un único precio. ${renderVisibilityHint("el cliente ve solo el precio de SOFEIN, nunca al proveedor ni el margen")}</small>
-        </div>
-        <div class="conv-offer-picks">
-          ${quotes.map(q => `
-            <label class="conv-offer-pick">
-              <input type="radio" name="convPickPrv" value="${q.proveedorId}" data-coste="${q.precioTotal}" ${q.proveedorId === pickId ? "checked" : ""} />
-              <span><strong>${escHTML(q.nombre)}</strong><small>${formatEuro(q.precioTotal)} · entrega ${formatIsoDateEs(q.fechaEntregaIso)} · ${escHTML(q.condicionesPago)}</small></span>
-            </label>`).join("")}
-        </div>
-        <div class="conv-offer-calc">
-          <label class="create-exp-label">
-            <span>Margen de SOFEIN (%)</span>
-            <input type="number" class="create-exp-input" id="convMarginInput" min="0" max="100" step="0.5" value="${margen}" />
-          </label>
-          <div class="conv-offer-price">
-            <span>Precio al cliente</span>
-            <strong id="convPricePreview">${formatEuro(Math.round(pick.precioTotal * (1 + margen / 100)))}</strong>
+      <details class="selector-add-prv">
+        <summary class="admin-quiet-button">${icon("plus", 13)} Añadir proveedores a la petición</summary>
+        <div class="selector-add-prv-body">
+          ${resto.length ? `
+            <div class="selector-add-prv-list">
+              ${resto.map(p => `
+                <label class="selector-add-prv-row">
+                  <input type="checkbox" value="${p.id}" data-add-prv />
+                  <span><strong>${escHTML(p.nombre)}</strong><small>${escHTML(p.sede || "")}${hace(p) ? ` · suministra ${escHTML(key)}` : ""}</small></span>
+                </label>`).join("")}
+            </div>` : `<p class="reg-empty">Ya has pedido oferta a todos los proveedores del directorio.</p>`}
+          <div class="selector-add-prv-foot">
+            <a href="#admin/directorio?dirType=proveedores&q=">¿No está? Créalo en Clientes y Proveedores</a>
+            ${resto.length ? `<button class="admin-primary-button" type="button" id="addProvidersBtn" ${ref}>${icon("file", 13)} Pedir cotización a los marcados</button>` : ""}
           </div>
-          <button class="admin-primary-button" id="sendOfertaClienteBtn" ${ref} type="button">${icon("file", 14)} ${newVersion ? `Enviar versión ${last.v + 1} al cliente` : "Enviar oferta al cliente"}</button>
+        </div>
+      </details>`;
+  }
+
+  // Paso 2 del convencional: qué falta para la oferta y acceso a ella
+  function renderConvOfertaBar(exp, sum, m, ref) {
+    const of = getConvOferta(exp);
+    const verOferta = label => `<button class="admin-quiet-button" type="button" data-switch-selector-step="oferta_cliente" ${ref}>${icon("file", 14)} ${label}</button>`;
+    if (of && of.estado !== "cambios") return selectorActionBar(of.estado === "aceptada" ? "Oferta aceptada por el cliente" : "Oferta enviada al cliente", `Versión ${of.v} · ${formatEuro(of.total)}`, verOferta("Ver la oferta"));
+    const sums = getConvOfferSums(exp);
+    const faltan = sums.filter(s => !getQuotesValidadas(ensureSuministroMatching(exp, s)).length);
+    const otro = faltan.find(s => s.id !== sum.id);
+    if (!canPrepararConvOferta(exp)) return selectorActionBar("Oferta de SOFEIN al cliente", "Valida al menos una cotización para preparar la oferta. El cliente no verá a los proveedores.", `<span class="dossier-chip">Valida al menos una cotización</span>`);
+    return selectorActionBar(
+      of ? `Preparar la versión ${of.v + 1} de la oferta` : "Preparar la oferta al cliente",
+      sums.length > 1 ? `Es una única oferta para los ${sums.length} suministros del estudio. ${faltan.length ? `Falta validar cotización en ${faltan.map(s => s.id).join(", ")}.` : "Todos tienen cotización validada."}` : "El cliente verá solo los precios de SOFEIN.",
+      `${otro ? `<button class="admin-quiet-button" type="button" data-go="#admin/selector/${exp.id}?sum=${otro.id}">Ir a ${otro.id}</button>` : ""}
+       <button class="admin-primary-button" type="button" data-switch-selector-step="oferta_cliente" ${ref}>${icon("file", 14)} ${of ? "Preparar nueva versión" : "Preparar oferta"}</button>`);
+  }
+
+  const esMadera = sum => /madera/i.test([sum.tipo, sum.subtipo, sum.detalle, sum.descripcion].filter(Boolean).join(" "));
+
+  // Formulario de SOFEIN: ve el coste de cada proveedor y escribe el precio al cliente. Una oferta para todo el estudio
+  function renderConvOfertaForm(exp) {
+    const last = getConvOferta(exp);
+    const draft = getOfertaDraft(exp);
+    const sums = getConvOfferSums(exp);
+    const rows = sums.map(sum => ({ sum, quotes: getQuotesValidadas(ensureSuministroMatching(exp, sum)) }));
+    const faltan = rows.filter(r => !r.quotes.length);
+    const ofrecerTratamiento = sums.some(esMadera) && !draft.servicios.some(x => /tratamiento/i.test(x.nombre));
+    const lineHTML = ({ sum, quotes }) => {
+      const head = `
+        <div class="conv-line-head">
+          <strong>${sum.id} · ${escHTML(sum.tipo)}</strong>
+          <small>${escHTML(cantidadTexto(sum.unidades, sum.tipo))}${sum.descripcion ? ` · ${escHTML(sum.descripcion)}` : ""}</small>
+        </div>`;
+      if (!quotes.length) return `
+        <article class="conv-line is-missing">
+          ${head}
+          <div class="conv-line-missing"><span>${icon("alert", 13)} Sin cotización validada todavía.</span>
+            <button class="admin-quiet-button" type="button" data-go="#admin/selector/${exp.id}?sum=${sum.id}">Ir a sus cotizaciones</button></div>
+        </article>`;
+      const pick = getOfertaPick(draft, sum, quotes);
+      return `
+        <article class="conv-line" data-conv-line="${sum.id}" data-units="${getSumUnidadesNum(sum)}">
+          ${head}
+          <div class="conv-offer-picks">
+            ${quotes.map(q => `
+              <label class="conv-offer-pick">
+                <input type="radio" name="convPick-${sum.id}" value="${q.proveedorId}" data-conv-pick="${sum.id}" data-coste="${q.precioTotal}" ${q === pick ? "checked" : ""} />
+                <span><strong>${escHTML(q.nombre)}</strong><small>Coste ${formatEuro(q.precioTotal)} · entrega ${formatIsoDateEs(q.fechaEntregaIso)} · ${escHTML(q.condicionesPago)}</small></span>
+              </label>`).join("")}
+          </div>
+          <div class="conv-line-price">
+            <label class="create-exp-label">
+              <span>Precio al cliente (€)</span>
+              <input type="number" class="create-exp-input" min="0.01" step="0.01" inputmode="decimal" data-conv-price="${sum.id}" value="${draft.precios[sum.id] ?? ""}" placeholder="Precio total" />
+            </label>
+            <small data-conv-hint="${sum.id}"></small>
+          </div>
+        </article>`;
+    };
+    return `
+      <section class="conv-offer-form" id="convOfferForm" data-exp-id="${exp.id}">
+        <div class="conv-offer-form-head">
+          <strong>${last ? `Nueva versión de la oferta (v${last.v + 1})` : "Oferta de SOFEIN al cliente"}</strong>
+          <small>Elige la cotización de cada suministro y escribe el precio que ofreces al cliente. ${renderVisibilityHint("el cliente, sin el proveedor ni el coste")}</small>
+        </div>
+        <div class="conv-lines">${rows.map(lineHTML).join("")}</div>
+
+        <div class="conv-services">
+          <div class="conv-line-head"><strong>Servicios adicionales</strong><small>Transporte, logística, tratamiento de la madera u otros que no necesitan cotización de un proveedor.</small></div>
+          ${draft.servicios.map((x, i) => `
+            <div class="conv-service-row">
+              <input class="create-exp-input" data-conv-serv-name="${i}" list="convServiciosList" maxlength="120" value="${escHTML(x.nombre)}" placeholder="Ej: Transporte a obra" aria-label="Servicio" />
+              <input type="number" class="create-exp-input" min="0.01" step="0.01" inputmode="decimal" data-conv-serv-price="${i}" value="${x.precio ?? ""}" placeholder="Precio (€)" aria-label="Precio del servicio" />
+              <button class="admin-quiet-button" type="button" data-conv-serv-del="${i}" aria-label="Quitar servicio">${icon("x", 13)}</button>
+            </div>`).join("")}
+          ${renderServiciosDatalist("convServiciosList")}
+          <div class="conv-service-actions">
+            <button class="admin-quiet-button" type="button" data-conv-serv-add="">${icon("plus", 13)} Añadir servicio</button>
+            ${ofrecerTratamiento ? `<button class="admin-quiet-button" type="button" data-conv-serv-add="${SERVICIO_TRATAMIENTO}">${icon("plus", 13)} Añadir tratamiento de la madera</button>` : ""}
+          </div>
+        </div>
+
+        <div class="conv-offer-calc">
+          <div class="conv-offer-price"><span>Total de la oferta</span><strong id="convTotalPreview">—</strong><small id="convCostePreview"></small></div>
+          ${faltan.length
+            ? `<span class="dossier-chip">Falta validar cotización en ${faltan.map(r => r.sum.id).join(", ")}</span>`
+            : `<button class="admin-primary-button" id="sendOfertaClienteBtn" type="button">${icon("file", 14)} ${last ? `Enviar versión ${last.v + 1} al cliente` : "Enviar oferta al cliente"}</button>`}
         </div>
       </section>`;
   }
 
-  function renderConvOfertaClienteHTML(exp, sum, m, ref) {
+  // La oferta tal como la recibe el cliente. SOFEIN ve además el proveedor y el coste de cada línea
+  function renderConvOfertaClienteHTML(exp, m, ref) {
     const role = activeRole;
     const isAdmin = role === "admin";
     const isCli = role === "cliente";
-    const of = getOfertaVigente(m);
+    const of = getConvOferta(exp);
     if (!of) {
-      return `<div class="reg-empty-card"><p>${isCli ? "SOFEIN está pidiendo ofertas a los proveedores." : "Todavía no has enviado la oferta al cliente."}</p><span>${isCli ? "Recibirás aquí la oferta de SOFEIN para este suministro." : "Prepárala en 2. Selección - SOFEIN."}</span></div>`;
+      return `<div class="reg-empty-card"><p>${isCli ? "SOFEIN está pidiendo cotizaciones a los proveedores." : "Todavía no has enviado la oferta al cliente."}</p><span>${isCli ? "Recibirás aquí una única oferta para todo el estudio." : "Podrás prepararla cuando valides una cotización en 2. Selección - SOFEIN."}</span></div>`;
     }
     const open = m.faseSelector === "oferta_cliente";
-    const units = getSumUnidadesNum(sum);
-    const versiones = m.ofertaSofein.versiones;
+    const versiones = exp.ofertaSofein.versiones;
+    const coste = of.lineas.reduce((t, l) => t + l.coste, 0);
+    const lineHTML = l => {
+      const sum = SUMINISTROS.find(s => s.id === l.sumId) || { id: l.sumId, tipo: "", unidades: "" };
+      return `
+        <article class="conv-line">
+          <div class="conv-line-head">
+            <strong>${sum.id} · ${escHTML(sum.tipo)}</strong>
+            <small>${escHTML(cantidadTexto(sum.unidades, sum.tipo))}${sum.descripcion ? ` · ${escHTML(sum.descripcion)}` : ""}</small>
+          </div>
+          <div class="selector-info-grid">
+            <div class="selector-info-item"><span>Precio</span><strong>${formatEuro(l.precio)}</strong></div>
+            <div class="selector-info-item"><span>Precio unitario</span><strong>${formatEuroUnit(Math.round(l.precio / getSumUnidadesNum(sum) * 100) / 100)}</strong></div>
+            <div class="selector-info-item"><span>Plazo de entrega</span><strong>${l.fechaEntregaIso ? formatIsoDateEs(l.fechaEntregaIso) : "Por acordar"}</strong></div>
+            <div class="selector-info-item"><span>Condiciones de pago</span><strong>${escHTML(l.condicionesPago)}</strong></div>
+            <div class="selector-info-item is-wide"><span>Cumplimientos incluidos</span>${renderConformidadTags(l.conformidades || [])}</div>
+            ${isAdmin ? `<div class="selector-info-item is-wide conv-offer-internal"><span>${icon("lock", 11)} Solo SOFEIN</span><strong>${escHTML(l.proveedorNombre)} · coste ${formatEuro(l.coste)}</strong></div>` : ""}
+          </div>
+        </article>`;
+    };
     return `
       <section class="conv-offer-card">
         <div class="conv-offer-head">
           <div>
             <span class="reg-section-label">Oferta de SOFEIN Digital · versión ${of.v}</span>
-            <small>Enviada el ${escHTML(of.fecha)}</small>
+            <small>${escHTML(exp.id)} · ${escHTML(exp.tituloGenerico || exp.producto || "")} · enviada el ${escHTML(of.fecha)}</small>
           </div>
           ${ofertaEstadoPill(of.estado, role)}
         </div>
-        <div class="selector-info-grid">
-          <div class="selector-info-item"><span>Precio total</span><strong class="selector-quote-price">${formatEuro(of.precio)}</strong></div>
-          <div class="selector-info-item"><span>Precio unitario</span><strong>${formatEuroUnit(Math.round(of.precio / units * 100) / 100)}</strong></div>
-          <div class="selector-info-item"><span>Plazo de entrega</span><strong>${of.fechaEntregaIso ? formatIsoDateEs(of.fechaEntregaIso) : "Por acordar"}</strong></div>
-          <div class="selector-info-item"><span>Condiciones de pago</span><strong>${escHTML(of.condicionesPago)}</strong></div>
-          <div class="selector-info-item is-wide"><span>Cumplimientos incluidos</span>${renderConformidadTags(of.conformidades || [])}</div>
-          ${isAdmin ? `
-            <div class="selector-info-item is-wide conv-offer-internal"><span>${icon("lock", 11)} Solo SOFEIN</span><strong>${escHTML(m.ofertaSofein.proveedorNombre)} · coste ${formatEuro(of.coste)} · margen ${fmtNumEs(of.margenPct, 0, 1)} % (${formatEuro(of.precio - of.coste)})</strong></div>` : ""}
-        </div>
+        <div class="conv-lines">${of.lineas.map(lineHTML).join("")}</div>
+        ${of.servicios.length ? `
+          <div class="conv-services is-readonly">
+            <div class="conv-line-head"><strong>Servicios adicionales</strong></div>
+            ${renderServiciosReadHTML(of.servicios)}
+          </div>` : ""}
+        <div class="conv-total-row"><span>Total de la oferta</span><strong class="selector-quote-price">${formatEuro(of.total)}</strong>
+          ${isAdmin ? `<small>${icon("lock", 11)} Coste de los suministros: ${formatEuro(coste)}</small>` : ""}</div>
         ${of.comentarioCliente ? `
           <section class="selector-note-box is-readonly" style="margin-top:12px">
-            <span class="selector-note-label">${isCli ? "Lo que has pedido a SOFEIN" : "Cambios que pide el cliente"}</span>
+            <span class="selector-note-label">${of.estado === "aceptada" ? "Comentario del cliente" : isCli ? "Lo que has pedido a SOFEIN" : "Cambios que pide el cliente"}</span>
             <p class="selector-note-text">${escHTML(of.comentarioCliente)}</p>
           </section>` : ""}
       </section>
@@ -5160,7 +5873,7 @@
             <div class="conv-offer-history-row">
               <span class="dossier-sum-code">v${x.v}</span>
               <span>${escHTML(x.fecha)}</span>
-              <strong>${formatEuro(x.precio)}</strong>
+              <strong>${formatEuro(x.total)}</strong>
               ${ofertaEstadoPill(x.estado, role)}
               ${x.comentarioCliente ? `<small>«${escHTML(x.comentarioCliente)}»</small>` : ""}
             </div>`).join("")}
@@ -5171,7 +5884,7 @@
           <span class="selector-note-label">¿Quieres pedir algún cambio? ${renderVisibilityHint("SOFEIN")}</span>
           <textarea class="create-exp-input" rows="2" maxlength="1500" id="convOfferComment" placeholder="Ej: ¿podéis mejorar el plazo a mediados de enero?" style="height:auto;padding:9px 12px;resize:vertical"></textarea>
         </label>
-        ${selectorActionBar("Responder a la oferta", "Al aceptarla, SOFEIN prepara el contrato comercial para que lo firmes.",
+        ${selectorActionBar("Responder a la oferta", `Tu respuesta vale para ${of.lineas.length > 1 ? `los ${of.lineas.length} suministros` : "todo el estudio"}. Al aceptarla, SOFEIN prepara el contrato comercial para que lo firmes.`,
           `<button class="admin-quiet-button" id="requestOfertaChangesBtn" ${ref} type="button">${icon("refresh", 14)} Pedir cambios</button>
            <button class="admin-primary-button" id="acceptOfertaBtn" ${ref} type="button">${icon("check", 14)} Aceptar oferta</button>`)}
       ` : ""}
@@ -5179,8 +5892,8 @@
       ${isCli && of.estado === "aceptada" ? selectorActionBar("Oferta aceptada", "SOFEIN prepara el contrato comercial.", `<span class="dossier-chip complete">Aceptada</span>`) : ""}
 
       ${isAdmin && open && of.estado === "enviada" ? selectorActionBar("Esperando la respuesta del cliente", "El cliente puede aceptar la oferta o pedir cambios.", `<span class="dossier-chip">Enviada al cliente</span>`) : ""}
-      ${isAdmin && open && of.estado === "cambios" ? renderConvOfertaForm(exp, sum, m, ref, true) : ""}
-      ${isAdmin && of.estado === "aceptada" ? selectorActionBar("Validar y pasar a Contrato", "Se preparan el contrato comercial (cliente–SOFEIN) y, después, el de fabricación (SOFEIN–proveedor).",
+      ${isAdmin && open && of.estado === "cambios" ? renderConvOfertaForm(exp) : ""}
+      ${isAdmin && of.estado === "aceptada" ? selectorActionBar("Validar y pasar a Contrato", "Se preparan los contratos comerciales (cliente–SOFEIN) y, después, los de fabricación (SOFEIN–proveedor).",
           open ? `<button class="admin-primary-button" id="formalizePedidoBtn" ${ref} type="button">${icon("check", 14)} Validar y pasar a Contrato</button>` : `<span class="dossier-chip complete">En fase Contrato</span>`) : ""}
     `;
   }
@@ -5228,10 +5941,12 @@
     const exp = getActiveExpediente(expId);
     const sum = getSelectorSuministro(exp);
     if (sum) activeDossierSuministroId = sum.id;
-    if ((sum ? sum.id : null) !== lastSelectorSumId) {
-      lastSelectorSumId = sum ? sum.id : null;
+    const selectorKey = `${activeRole}/${sum ? sum.id : exp.id}`;
+    if (selectorKey !== lastSelectorSumId) {
+      lastSelectorSumId = selectorKey;
       selectorViewStep = null;
     }
+    if (pendingSelectorStep) { selectorViewStep = pendingSelectorStep; pendingSelectorStep = null; }
     const matching = ensureSuministroMatching(exp, sum);
     const isRoleAdmin = activeRole === "admin";
     const isRoleCliente = activeRole === "cliente";
@@ -5243,7 +5958,7 @@
       <div class="dossier-breadcrumb" style="margin-bottom:14px">
         ${isRoleProveedor ? `<a href="#proveedor/cotizaciones">← Volver a cotizaciones</a> /` : `<a href="#${activeRole}/estudios">← Volver a estudios</a> /
         <a href="#${activeRole}/estudios/${exp.id}${sum ? `?sumId=${sum.id}` : ""}">${exp.id}</a> /`}
-        <span>${isRoleProveedor ? "Cotización" : "Selector de Proveedores"} · ${sumTitle}</span>
+        <span>${isRoleProveedor || isConvencional(exp) ? "Cotización" : "Selector de Proveedores"} · ${sumTitle}</span>
       </div>
     `;
 
@@ -5257,7 +5972,7 @@
       const hasOffer = estado && estado !== "pendiente";
       const isClosed = estado === "rechazada" || estado === "adjudicada";
       const units = getSumUnidadesNum(sum);
-      const myConf = getProveedorConformidades(myPrv);
+      const myConf = getProveedorConformidades(myPrv, sum);
       const allConf = [...new Set([...myConf, ...getActiveConformidades().map(c => c.nombre)])];
       const committed = new Set(q?.conformidades || myConf);
       const diff = hasOffer ? getQuoteDeliveryDiff(q, sum) : null;
@@ -5304,7 +6019,7 @@
                 ${icon("inbox", 18)}
                 <div>
                   <strong>Tienes una petición de cotización de un cliente</strong>
-                  <p>${escHTML(sum.unidades || "")} uds de ${escHTML(sum.tipo || "")}${sum.descripcion ? ` (${escHTML(sum.descripcion)})` : ""} · fecha solicitada ${escHTML(sum.fechaEntrega || "—")}. Rellena tu oferta abajo y envíala a SOFEIN.</p>
+                  <p>${escHTML(cantidadTexto(sum.unidades, sum.tipo))} de ${escHTML(sum.tipo || "")}${sum.descripcion ? ` (${escHTML(sum.descripcion)})` : ""} · fecha solicitada ${escHTML(sum.fechaEntrega || "—")}. Rellena tu oferta abajo y envíala a SOFEIN.</p>
                 </div>
               </div>` : ""}
             <section class="selector-quote-status">
@@ -5315,7 +6030,7 @@
               ${hasOffer ? `
                 <div class="selector-info-grid">
                   <div class="selector-info-item"><span>Precio unitario</span><strong>${formatEuroUnit(q.precioUnitario)}</strong></div>
-                  <div class="selector-info-item"><span>Precio total</span><strong>${formatEuro(q.precioTotal)}</strong></div>
+                  ${renderQuoteTotalItems(q)}
                   <div class="selector-info-item"><span>Plazo de entrega</span><strong>${formatIsoDateEs(q.fechaEntregaIso)}${diff ? ` <span class="dossier-chip ${diff.cls}" style="font-size:0.66rem">${diff.text}</span>` : ""}</strong></div>
                   <div class="selector-info-item"><span>Condiciones de pago</span><strong>${escHTML(q.condicionesPago)}</strong></div>
                   <div class="selector-info-item"><span>Validez de la oferta</span><strong>${q.validezDias} días naturales</strong></div>
@@ -5333,7 +6048,7 @@
                   <input type="number" class="create-exp-input" id="quoteUnitPrice" min="0.01" step="0.01" required value="${hasOffer ? q.precioUnitario : ""}" ${isClosed ? "disabled" : ""} placeholder="Ej: 33,50" />
                 </label>
                 <label class="create-exp-label">
-                  <span>Precio total (${escHTML(sum.unidades)} uds)</span>
+                  <span>Precio total (${escHTML(cantidadTexto(sum.unidades, sum.tipo))})</span>
                   <input type="text" class="create-exp-input" id="quoteTotalPrice" readonly data-units="${units}" value="${hasOffer ? formatEuro(q.precioTotal) : ""}" placeholder="Se calcula solo" style="opacity:0.85;cursor:not-allowed" />
                 </label>
                 <label class="create-exp-label">
@@ -5364,6 +6079,11 @@
                   `).join("")}
                 </div>
               </div>
+              ${isConvencional(exp) || isClosed ? "" : `
+              <div class="quote-services">
+                ${renderServiciosEditorHTML(q?.servicios || [], { texto: "Añade aparte lo que cobres además del suministro: transporte, logística, tratamiento de la madera…", visible: "SOFEIN y el cliente, en la comparativa" })}
+                <p class="quote-services-total" id="quoteServicesTotal" aria-live="polite"></p>
+              </div>`}
               <label class="create-exp-label" style="margin-bottom:16px">
                 <span>Anotaciones / Condicionantes ${renderVisibilityHint("SOFEIN y el cliente, en la comparativa")}</span>
                 <small class="selector-note-hint">¿Algún comentario, condicionante o compromiso adicional que quieras indicar en tu oferta?</small>
@@ -5390,13 +6110,18 @@
     const clientFirstIdx = conv ? 2 : 1;
     const stateIdx = matching.faseSelector === "adjudicado" ? STEPS.length : Math.max(0, STEPS.findIndex(s => s.id === matching.faseSelector));
     let viewIdx = selectorViewStep !== null ? STEPS.findIndex(s => s.id === selectorViewStep) : -1;
-    if (viewIdx < 0 || viewIdx > stateIdx) viewIdx = Math.min(stateIdx, STEPS.length - 1);
+    // Convencional: SOFEIN prepara la oferta del estudio en cuanto haya una cotización validada, aunque sea de otro suministro
+    const isReachable = idx => idx <= stateIdx || (isRoleAdmin && STEPS[idx].id === "oferta_cliente" && canPrepararConvOferta(exp));
+    if (viewIdx < 0 || !isReachable(viewIdx)) viewIdx = Math.min(stateIdx, STEPS.length - 1);
     if (isRoleCliente && viewIdx < clientFirstIdx) viewIdx = clientFirstIdx;
     const viewStep = matching.faseSelector === "adjudicado" && selectorViewStep === null ? "adjudicado" : STEPS[viewIdx].id;
 
+    // La oferta es del estudio entero: ahí no se enseña la ficha de un suministro
+    const isOfertaView = conv && (isRoleCliente || viewStep === "oferta_cliente" || viewStep === "adjudicado");
+
     const stepperHTML = STEPS.map((step, idx) => {
       const clientHidden = isRoleCliente && idx < clientFirstIdx;
-      const reachable = idx <= stateIdx && !clientHidden;
+      const reachable = isReachable(idx) && !clientHidden;
       const isActive = viewStep === step.id;
       const isDone = idx < stateIdx;
       return `
@@ -5431,7 +6156,7 @@
             placeholder: "Ej: indicar el plazo por tramos; incluir transporte y descarga a pie de vía", value: matching.notasAdminProveedores }) : ""}
         ${conv ? selectorActionBar(
           "Pedir cotización a los proveedores marcados",
-          "Proceso convencional: el cliente no elige proveedores. SOFEIN pide las ofertas, elige y le envía su propia oferta.",
+          "Proceso convencional: el cliente no elige proveedores. SOFEIN pide las cotizaciones y le envía una única oferta para todo el estudio.",
           editable ? `<button class="admin-primary-button" id="convRequestQuotesBtn" ${ref} type="button">${icon("file", 14)} Pedir cotizaciones</button>` : `<span class="dossier-chip complete">Cotizaciones solicitadas</span>`
         ) : selectorActionBar(
           "Validar la búsqueda de proveedores para la preselección",
@@ -5511,9 +6236,10 @@
           ${selectorActionBar("Ofertas en espera", "SOFEIN validará las ofertas recibidas y pasarás directamente a 4. Selección", `<span class="dossier-chip info">${open ? "Pendiente de SOFEIN" : "Validadas"}</span>`)}
         `;
       } else {
+        const canManage = isRoleAdmin && canGestionarOfertas(matching);
         const received = pedidos.filter(prv => getQuoteEstado(matching, prv.id) !== "pendiente");
         contentHTML = `
-          ${open && received.length < pedidos.length ? `
+          ${canManage && received.length < pedidos.length ? `
             <div style="display:flex;justify-content:flex-end;margin-bottom:10px">
               <button class="admin-quiet-button" type="button" id="simulateAllQuotesBtn" ${ref}>${icon("check", 13)} Simular recepción de las ofertas pendientes</button>
             </div>
@@ -5531,7 +6257,7 @@
               return `
                 <article class="selector-quote-card">
                   <div class="selector-quote-card-head">
-                    <div><strong>${escHTML(prv.nombre)}</strong><small>${escHTML(prv.sede)} · CIF ${prv.cif}</small></div>
+                    <div><strong>${escHTML(prv.nombre)}</strong><small>${escHTML(prv.sede)} · CIF ${prv.cif}</small>${renderNotaInternaHint(prv)}</div>
                     ${estado === "pendiente" ? `<span class="dossier-chip pending">Pendiente de respuesta</span>` : renderQuoteEstadoBadge(estado)}
                   </div>
                   ${estado !== "pendiente" && q.validacion ? `
@@ -5542,14 +6268,14 @@
                   ${estado !== "pendiente" ? `
                     <div class="selector-info-grid">
                       <div class="selector-info-item"><span>Precio unitario</span><strong>${formatEuroUnit(q.precioUnitario)}</strong></div>
-                      <div class="selector-info-item"><span>Precio total</span><strong>${formatEuro(q.precioTotal)}</strong></div>
+                      ${renderQuoteTotalItems(q)}
                       <div class="selector-info-item"><span>Plazo de entrega</span><strong>${formatIsoDateEs(q.fechaEntregaIso)}${diff ? ` <span class="dossier-chip ${diff.cls}" style="font-size:0.66rem">${diff.text}</span>` : ""}</strong></div>
                       <div class="selector-info-item"><span>Condiciones de pago</span><strong>${escHTML(q.condicionesPago)}</strong></div>
                       <div class="selector-info-item"><span>Validez de la oferta</span><strong class="${q.validezDias < QUOTE_MIN_VALIDEZ_DIAS ? "is-warning-text" : ""}">${q.validezDias} días naturales</strong></div>
                       <div class="selector-info-item is-wide"><span>Cumplimientos a los que se compromete</span>${renderConformidadTags(q.conformidades)}</div>
                       <div class="selector-info-item is-wide"><span>Anotaciones / Condicionantes</span>${q.anotaciones ? `<p class="selector-note-text">${escHTML(q.anotaciones)}</p>` : `<em class="selector-note-empty">Sin anotaciones</em>`}</div>
                     </div>
-                    ${open && activeRole === "admin" && q.validacion !== "devuelta" ? `
+                    ${canManage && q.validacion !== "devuelta" && (open || q.validacion !== "validada") ? `
                       <div class="selector-quote-actions">
                         ${q.validacion === "validada"
                           ? `<button class="admin-quiet-button" type="button" data-quote-unvalidate="${prv.id}" ${ref}>${icon("x", 12)} Quitar validación</button>`
@@ -5568,7 +6294,8 @@
               `;
             }).join("")}
           </div>
-          ${conv ? renderConvOfertaForm(exp, sum, matching, ref, open) : (() => {
+          ${canManage ? renderAddProvidersHTML(matching, sum, ref) : ""}
+          ${conv ? renderConvOfertaBar(exp, sum, matching, ref) : (() => {
             const validated = received.filter(prv => (matching.cotizaciones[prv.id] || {}).validacion === "validada").length;
             return selectorActionBar(
               "Enviar ofertas al cliente",
@@ -5587,7 +6314,7 @@
     else if (viewStep === "comparativa") {
       const quotes = matching.proveedoresSeleccionadosPorCliente
         .map(id => matching.cotizaciones[id])
-        .filter(q => q && q.estado !== "pendiente" && (q.validacion === undefined || q.validacion === "validada"));
+        .filter(q => q && q.estado !== "pendiente" && (q.validacion === "validada" || (q.validacion === undefined && !matching.soloValidadas)));
       const winnerQ = quotes.find(q => q.nombre === matching.proveedorAdjudicado) || null;
       const open = matching.faseSelector === "comparativa";
       const clienteEditable = isRoleCliente && open && !matching.adjudicacionConfirmadaCliente;
@@ -5613,7 +6340,10 @@
               ${row("Sede", q => escHTML(q.sede))}
               ${row("CIF", q => q.cif)}
               ${row("Precio unitario", q => `<strong>${formatEuroUnit(q.precioUnitario)}</strong>`)}
-              ${row("Precio total", q => `<strong class="selector-quote-price">${formatEuro(q.precioTotal)}</strong>`)}
+              ${quotes.some(q => (q.servicios || []).length) ? `
+                ${row("Precio del suministro", q => `<strong>${formatEuro(q.precioTotal)}</strong>`)}
+                ${row("Servicios adicionales", q => (q.servicios || []).length ? `<div class="servicios-read">${renderServiciosReadHTML(q.servicios)}</div>` : `<span class="selector-note-empty">Ninguno</span>`)}` : ""}
+              ${row("Precio total", q => `<strong class="selector-quote-price">${formatEuro(getQuoteTotal(q))}</strong>`)}
               ${row("Plazo de entrega", q => { const d = getQuoteDeliveryDiff(q, sum); return `${formatIsoDateEs(q.fechaEntregaIso)}${d ? `<br><span class="dossier-chip ${d.cls}" style="font-size:0.66rem">${d.text}</span>` : ""}`; })}
               ${row("Condiciones de pago", q => escHTML(q.condicionesPago))}
               ${row("Validez de la oferta", q => `<span class="${q.validezDias < QUOTE_MIN_VALIDEZ_DIAS ? "is-warning-text" : ""}">${q.validezDias} días naturales</span>`)}
@@ -5663,27 +6393,19 @@
 
     // 3. Oferta de SOFEIN al cliente (convencional)
     else if (viewStep === "oferta_cliente") {
-      contentHTML = renderConvOfertaClienteHTML(exp, sum, matching, ref);
+      contentHTML = isRoleAdmin && canPrepararConvOferta(exp) && !getConvOferta(exp) ? renderConvOfertaForm(exp) : renderConvOfertaClienteHTML(exp, matching, ref);
     }
 
     // Selección terminada
     else if (viewStep === "adjudicado" && conv) {
-      const of = getOfertaVigente(matching);
       contentHTML = `
-        <div class="selector-awarded-card">
-          <span class="dossier-chip complete">✓ Oferta aceptada por el cliente</span>
-          <h2>${isRoleCliente ? "Oferta de SOFEIN Digital aceptada" : `Proveedor elegido por SOFEIN: ${escHTML(matching.proveedorAdjudicado || sum?.proveedor || "—")}`}</h2>
-          ${of ? `
-            <div class="selector-info-grid">
-              <div class="selector-info-item"><span>Precio ${isRoleCliente ? "total" : "al cliente"}</span><strong>${formatEuro(of.precio)}</strong></div>
-              ${isRoleAdmin ? `<div class="selector-info-item"><span>Coste del proveedor · margen</span><strong>${formatEuro(of.coste)} · ${fmtNumEs(of.margenPct, 0, 1)} %</strong></div>` : ""}
-              <div class="selector-info-item"><span>Plazo de entrega</span><strong>${of.fechaEntregaIso ? formatIsoDateEs(of.fechaEntregaIso) : "Por acordar"}</strong></div>
-              <div class="selector-info-item"><span>Condiciones de pago</span><strong>${escHTML(of.condicionesPago)}</strong></div>
-            </div>` : ""}
-          <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:16px">
-            <button class="admin-quiet-button" type="button" data-switch-selector-step="oferta_cliente" ${ref}>${icon("file", 14)} Ver la oferta</button>
-            <button class="admin-primary-button" type="button" data-go="#${activeRole}/estudios/${exp.id}?sumId=${sum ? sum.id : ""}">${icon("arrow", 14)} Ir al estudio</button>
-          </div>
+        ${getConvOferta(exp) ? renderConvOfertaClienteHTML(exp, matching, ref) : `
+          <div class="selector-awarded-card">
+            <span class="dossier-chip complete">✓ Oferta aceptada por el cliente</span>
+            <h2>${isRoleCliente ? "Oferta de SOFEIN Digital aceptada" : `Proveedor elegido por SOFEIN: ${escHTML(matching.proveedorAdjudicado || sum?.proveedor || "—")}`}</h2>
+          </div>`}
+        <div style="display:flex;justify-content:flex-end;margin-top:16px">
+          <button class="admin-primary-button" type="button" data-go="#${activeRole}/estudios/${exp.id}?sumId=${sum ? sum.id : ""}">${icon("arrow", 14)} Ir al estudio</button>
         </div>
       `;
     }
@@ -5695,7 +6417,7 @@
           <h2>Proveedor adjudicatario: ${escHTML(matching.proveedorAdjudicado || sum?.proveedor || "—")}</h2>
           ${q ? `
             <div class="selector-info-grid">
-              <div class="selector-info-item"><span>Precio total</span><strong>${formatEuro(q.precioTotal)}</strong></div>
+              ${renderQuoteTotalItems(q)}
               <div class="selector-info-item"><span>Plazo de entrega</span><strong>${formatIsoDateEs(q.fechaEntregaIso)}</strong></div>
               <div class="selector-info-item"><span>Condiciones de pago</span><strong>${escHTML(q.condicionesPago)}</strong></div>
               <div class="selector-info-item is-wide"><span>Requisitos contractuales exigidos</span>${renderConformidadTags(matching.requisitosExigidosCliente)}</div>
@@ -5712,8 +6434,8 @@
     return `
       <div class="selector-view-wrap" style="max-width:1200px;margin:0 auto">
         ${breadcrumbHTML}
-        <div class="admin-view-head" style="margin-bottom:14px"><div><h1>${conv && isRoleCliente ? "Oferta de SOFEIN" : "Selector de Proveedores"}</h1></div></div>
-        ${renderSelectorSumInfoHTML(exp, sum)}
+        <div class="admin-view-head" style="margin-bottom:14px"><div><h1>${isOfertaView ? "Oferta de SOFEIN" : conv ? "Cotización" : "Selector de Proveedores"}</h1></div></div>
+        ${isOfertaView ? "" : renderSelectorSumInfoHTML(exp, sum)}
         <div class="selector-stepper-wrap">${stepperHTML}</div>
         ${contentHTML}
       </div>
@@ -5799,7 +6521,7 @@
                 ${contratos.map(({ exp, sum, c }) => `
                   <tr>
                     <td><span class="dossier-sum-code">${escHTML(c.codigo)}</span></td>
-                    <td><strong>${escHTML(sum.tipo)}</strong><br><small style="color:var(--entity-muted)">${sum.id} · ${escHTML(sum.unidades || "")} uds</small></td>
+                    <td><strong>${escHTML(sum.tipo)}</strong><br><small style="color:var(--entity-muted)">${sum.id} · ${escHTML(cantidadTexto(sum.unidades, sum.tipo))}</small></td>
                     <td>${escHTML(c.firmantes.includes("cliente") ? c.partes.cliente.nombre : SOFEIN_PARTE.nombre)}</td>
                     <td>${c.firmas.proveedor ? (isContratoFirmado(c) ? `<span class="entity-status complete"><i></i>Firmado</span>` : `<span class="entity-status review"><i></i>Firmado por ti · falta ${c.firmantes.includes("cliente") ? "el cliente" : "SOFEIN"}</span>`) : `<span class="entity-status pending"><i></i>Pendiente de tu firma</span>`}</td>
                     <td><button class="${c.firmas.proveedor ? "admin-quiet-button" : "admin-primary-button"}" type="button" data-contract-open="${sum.id}" data-contract-id="${c.id}" data-exp-id="${exp.id}" style="white-space:nowrap">${icon("file", 13)} ${c.firmas.proveedor ? "Ver contrato" : "Revisar y firmar"}</button></td>
@@ -5855,12 +6577,13 @@
     return all;
   }
 
-  function formatSuministrosBudgetSum(suministrosList, fallbackText = "0 €") {
+  // servicios: los que se suman aparte porque no están en el precio de ningún suministro
+  function formatSuministrosBudgetSum(suministrosList, fallbackText = "0 €", servicios = []) {
     if (!suministrosList || !suministrosList.length) return fallbackText;
     // Convencional: el proveedor ve su coste, no el precio de SOFEIN al cliente
-    const total = suministrosList.reduce((acc, s) => acc + parseBudgetNumber((activeRole === "proveedor" && s.costeProveedor) || s.presupuesto || "0"), 0);
+    const total = suministrosList.reduce((acc, s) => acc + parseEuros((activeRole === "proveedor" && s.costeProveedor) || s.presupuesto || "0"), 0);
     if (!total) return fallbackText;
-    return fmtNumEs(total) + " €";
+    return formatEuro(sumaPrecios([{ precio: total }, ...servicios]));
   }
 
   function getNoticePhaseIdx(n) {
@@ -6049,7 +6772,10 @@
         sum.unidades = r.nuevasUnidades;
         sum.unidadesNum = parseInt(r.nuevasUnidades.replace(/\D/g, ""), 10) || sum.unidadesNum;
       }
-      if (r.nuevoPresupuesto) sum.presupuesto = r.nuevoPresupuesto;
+      if (r.nuevoPresupuesto) {
+        sum.presupuesto = r.nuevoPresupuesto;
+        if (exp.origen === "directo") recalcPresupuestoDirecto(exp);
+      }
     }
 
     const year = new Date().getFullYear();
@@ -6580,8 +7306,8 @@
     const summaryBudgetVal = isDestinatario
       ? "[Reservado]"
       : isRoleProveedor
-        ? formatSuministrosBudgetSum(expSuministros, exp.presupuestoTotal)
-        : exp.presupuestoTotal;
+        ? formatSuministrosBudgetSum(expSuministros, exp.presupuestoTotal, exp.origen === "directo" ? getExpServicios(exp) : [])
+        : v.presupuesto;
 
     const summaryNextDeliveryDate = (isRoleProveedor && currentSum && currentSum.fechaEntrega)
       ? currentSum.fechaEntrega
@@ -6615,7 +7341,7 @@
               const isSumClosed = s.estado === "cerrado" || !!exp.cerrado;
               const sStep = s.estado === "finalizado" ? pagePhaseIdx.length : Math.min(Math.max((s.faseActual ?? 0) - firstPagePhase + 1, 1), pagePhaseIdx.length);
               const sInExp = isStudyPage && sumPageOf(s, exp) === "expediente";
-              const sPhaseName = sInExp ? "Contrato firmado" : (SHORT_PHASE_NAMES[Math.min(s.faseActual ?? 0, PHASES.length - 1)] || "Alcance");
+              const sPhaseName = sInExp ? "Contrato firmado" : phaseNameFor(exp, Math.min(s.faseActual ?? 0, PHASES.length - 1), true);
               const sDotClass = isSumClosed ? "is-closed" : (s.estado === "finalizado" || sInExp) ? "is-completed" : s.accionesPendientes > 0 ? "is-pending-pulse" : "is-active";
               const sumIconName = getSuministroTypeIcon(s.tipo, s.descripcion);
               const sFaseIdx = Math.min(s.faseActual ?? 0, PHASES.length - 1);
@@ -6661,7 +7387,7 @@
                     <span class="sum-title-icon-inline">${icon(sumIconName, 14)}</span>
                     <span>${s.tipo}</span>
                   </h4>
-                  ${s.descripcion || s.especificaciones ? `<p class="dossier-sum-desc">${s.descripcion || s.especificaciones}</p>` : ""}
+                  ${s.descripcion || s.especificaciones ? `<p class="dossier-sum-desc">${escHTML(s.descripcion || s.especificaciones)}</p>` : ""}
                   <div class="dossier-sum-meta-rows">
                     <div class="dossier-sum-meta-row">
                       <span>Código de suministro</span>
@@ -6672,13 +7398,13 @@
                       <strong class="internal-code">${escHTML(getInternalCode(exp, s))}</strong>
                     </div>` : ""}
                     <div class="dossier-sum-meta-row">
-                      <span>Unidades</span>
-                      <strong>${s.unidades || "—"}</strong>
+                      <span>${getUnidadInfo(s.tipo).label}</span>
+                      <strong>${escHTML(s.unidades || "—")}</strong>
                     </div>
-                    <div class="dossier-sum-meta-row">
+                    ${!isStudyPage ? `<div class="dossier-sum-meta-row">
                       <span>Presupuesto estimado</span>
                       <strong>${!isDestinatario ? (s.presupuesto || exp.presupuestoTotal) : "[Reservado]"}</strong>
-                    </div>
+                    </div>` : ""}
                     <div class="dossier-sum-meta-row">
                       <span>Fecha de entrega</span>
                       <span class="suministro-date-wrap">
@@ -6691,6 +7417,11 @@
               `;
             }).join("")}
           </div>
+          ${isRoleAdmin && currentSum && currentSum.notasInternas ? `
+            <div class="dossier-exp-notes">
+              <span class="exp-v2-label">${icon("edit", 12)} Notas internas de ${currentSum.id} ${SOLO_SOFEIN_TAG}</span>
+              <p>${escHTML(currentSum.notasInternas)}</p>
+            </div>` : ""}
         </div>
       </details>
     ` : "";
@@ -6705,7 +7436,7 @@
       const isCurrent = idx === activeDossierPhase;
       const isDone = idx < activeEntityPhaseActual || (!isCurrentContextClosed && idx === PHASES.length - 1 && isCurrentContextFinished);
       const isClosedHere = isCurrentContextClosed && idx === activeEntityPhaseActual;
-      const pendientes = isDone ? getPhaseIncompleteDocs(delivMap, idx).filter(d => canRoleSeeDeliverable(d, activeRole, exp)).length : 0;
+      const pendientes = isDone ? getPhaseIncompleteDocs(delivMap, idx).filter(d => canRoleSeeDeliverable(d, activeRole, exp) && !isDocOculto(exp, d, idx)).length : 0;
       return `
         <div class="dossier-step ${isCurrent ? "is-current" : isDone ? "is-done" : ""} ${pendientes ? "has-pending-docs" : ""}" data-select-dossier-phase="${idx}">
           <div class="dossier-step-top">
@@ -6717,7 +7448,7 @@
               ? `<span class="dossier-step-pending" title="${pendientes} documento(s) sin validar en esta fase">${icon("alert", 13)} ${pendientes}</span>`
               : `<span style="color:var(--entity-accent)">${icon("check", 14)}</span>`) : ""}
           </div>
-          <div class="dossier-step-title">${p.name}</div>
+          <div class="dossier-step-title">${phaseNameFor(exp, idx)}</div>
           <div class="dossier-step-meta">${isDone ? (pendientes ? `Completada · ${pendientes} sin validar` : "Completada") : isClosedHere ? "Cerrado en esta fase" : isCurrentContextClosed ? "No realizada" : idx === activeEntityPhaseActual ? "En curso" : "Pendiente"}</div>
         </div>
       `;
@@ -6754,7 +7485,7 @@
           ${icon("refresh", 14)} Reabrir fase
         </button>
       `) : isSelectedPhaseFuture ? `
-        <button class="admin-primary-button is-disabled-phase-btn" type="button" disabled title="Debes completar primero la fase ${PHASES[Math.min(activeEntityPhaseActual, PHASES.length - 1)].num} (${PHASES[Math.min(activeEntityPhaseActual, PHASES.length - 1)].name})">
+        <button class="admin-primary-button is-disabled-phase-btn" type="button" disabled title="Debes completar primero la fase ${PHASES[Math.min(activeEntityPhaseActual, PHASES.length - 1)].num} (${phaseNameFor(exp, Math.min(activeEntityPhaseActual, PHASES.length - 1))})">
           ${icon("check", 14)} Completar fase
         </button>
       ` : activeDossierPhase === CONTRACT_PHASE ? (currentSum && areSumContratosFirmados(exp, currentSum) ? `
@@ -6772,11 +7503,14 @@
       `
     ) : "";
 
+    // Convencional: el cliente no ve la documentación del estudio hasta el contrato, salvo que SOFEIN le pida algo
+    const clienteDebeSubir = Object.values(delivMap).some(l => (l || []).some(d => /cliente/i.test(d.owner || "") && (d.state === "pending" || d.state === "rejected")));
+    const canSeeDocsTab = !(isStudyPage && isRoleCliente && isConvencional(exp) && activeEntityPhaseActual < CONTRACT_PHASE && !clienteDebeSubir);
     const phaseOpsPanelBelowStepperHTML = !isDestinatario ? `
       <div class="phase-ops-panel is-simplified">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           ${phaseStateLabel}
-          <strong style="font-size:0.88rem;color:var(--entity-text)">Fase ${PHASES[activeDossierPhase].num}: ${PHASES[activeDossierPhase].name}</strong>
+          <strong style="font-size:0.88rem;color:var(--entity-text)">Fase ${PHASES[activeDossierPhase].num}: ${phaseNameFor(exp, activeDossierPhase)}</strong>
           ${currentSum ? `
             <span class="dossier-chip" style="font-size:0.72rem;display:inline-flex;align-items:center;gap:5px">
               ${icon(currentSumIconName, 12)} ${currentSum.id} · ${currentSum.tipo}
@@ -6790,7 +7524,7 @@
               ${icon("plus", 14)} Requerir
             </button>
           ` : ""}
-          ${!isCurrentContextClosed ? `
+          ${!isCurrentContextClosed ? !canSeeDocsTab ? "" : `
             <button class="admin-quiet-button" type="button" data-open-upload-free-doc="${exp.id}">
               ${icon("upload", 14)} ${isRoleAdmin ? "Subir" : isRoleCliente ? "Subir doc. cliente" : "Subir entregable"}
             </button>
@@ -6802,14 +7536,15 @@
     ` : "";
 
     // 4. Selector y Matching en Fase 2 (Proveedores, idx === 1) adaptado al perfil
+    const convSelector = isConvencional(exp);
     const selectorAboveMenuHTML = (activeDossierPhase === 1 && !isDestinatario && currentSum) ? `
       <div class="selector-above-menu-bar">
         <div style="display:flex;align-items:center;gap:12px">
           <span class="selector-above-menu-icon">${icon(isRoleProveedor ? "file" : "users", 18)}</span>
-          <strong style="color:var(--entity-text);font-size:0.88rem">${isRoleProveedor ? "Cotización" : "Selector de Proveedores"} - ${currentSum.id} (${currentSum.tipo})</strong>
+          <strong style="color:var(--entity-text);font-size:0.88rem">${isRoleProveedor || convSelector ? convSelector && isRoleCliente ? "Oferta de SOFEIN para todo el estudio" : `Cotización - ${currentSum.id} (${currentSum.tipo})` : `Selector de Proveedores - ${currentSum.id} (${currentSum.tipo})`}</strong>
         </div>
         <button class="admin-primary-button" type="button" data-go="#${activeRole}/selector/${exp.id}?sum=${currentSum.id}" style="white-space:nowrap">
-          ${icon(isRoleProveedor ? "file" : "users", 14)} ${isRoleProveedor ? "Ver/Presentar Oferta" : "Abrir Selector de Proveedores"}
+          ${icon(isRoleProveedor ? "file" : "users", 14)} ${isRoleProveedor ? "Ver/Presentar Oferta" : convSelector ? (isRoleCliente || getConvOferta(exp) ? "Ver la oferta" : "Preparar oferta") : "Abrir Selector de Proveedores"}
         </button>
       </div>
     ` : "";
@@ -6820,11 +7555,12 @@
     const contractAboveMenuHTML = (activeDossierPhase === CONTRACT_PHASE && isStudyPage && !isDestinatario && currentSum) ? (
       getSumContratos(exp, currentSum).length
         ? renderSumContratosHTML(exp, currentSum)
-        : `<div class="selector-above-menu-bar"><div style="display:flex;align-items:center;gap:12px"><span class="selector-above-menu-icon">${icon("lock", 18)}</span><strong style="color:var(--entity-text);font-size:0.88rem">El contrato de ${currentSum.id} se prepara al terminar la fase de Proveedores.</strong></div></div>`
+        : `<div class="selector-above-menu-bar"><div style="display:flex;align-items:center;gap:12px"><span class="selector-above-menu-icon">${icon("lock", 18)}</span><strong style="color:var(--entity-text);font-size:0.88rem">El contrato de ${currentSum.id} se prepara al terminar la fase de ${phaseNameFor(exp, 1)}.</strong></div></div>`
     ) : "";
 
     // 5. Contenido de la sección activa adaptado al perfil
     const canSeePassportTab = isRoleAdmin || isDestinatario || v.isCompleted;
+    if (!canSeeDocsTab && activeDossierTab === "deliverables") activeDossierTab = "comms";
     // En Estudios no hay registro de incidencias ni certificado (son del expediente)
     if (isStudyPage && (activeDossierTab === "incidents" || activeDossierTab === "passport")) activeDossierTab = "deliverables";
     if ((activeDossierTab === "history" && (!isRoleAdmin || !SHOW_HISTORY_TAB)) || (activeDossierTab === "notes" && !isRoleAdmin) || (activeDossierTab === "passport" && !canSeePassportTab)) activeDossierTab = "deliverables";
@@ -6836,6 +7572,7 @@
         const list = delivMap[pIdx] || [];
         list.forEach((delItem, sIdx) => {
           if (isRoleProveedor && pIdx === FINAL_PHASE && !delItem.actaId) return; // F1: en Finalización el proveedor solo ve el acta
+          if (isDocOculto(exp, delItem, pIdx)) return;
           if (canRoleSeeDeliverable(delItem, activeRole, exp)) {
             allExpDocs.push({ del: delItem, phaseIdx: pIdx, phaseName: pObj.name, slotIdx: sIdx });
           }
@@ -6855,7 +7592,7 @@
         }
       });
 
-      const baseDocs = docScopeMode === "all" ? allExpDocs : phaseVisibleDocs;
+      const baseDocs = isStudyPage || docScopeMode === "all" ? allExpDocs : phaseVisibleDocs;
 
       const countByState = {
         all: baseDocs.length,
@@ -6871,11 +7608,11 @@
 
       const allScopeBtnLabel = isRoleProveedor && currentSum
         ? `Todo mi Suministro ${currentSum.id} (${allExpDocs.length})`
-        : `Todo el ${isStudyPage ? "Estudio" : "Expediente"} (${allExpDocs.length})`;
+        : `Todo el Expediente (${allExpDocs.length})`;
 
       const docManagerBarHTML = `
         <div class="doc-manager-bar">
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          ${isStudyPage ? "" : `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <span style="font-size:0.74rem;font-weight:650;color:var(--entity-muted)">Alcance documental:</span>
             <div class="avisos-group-buttons">
               <button class="avisos-group-btn ${docScopeMode === "phase" ? "is-active" : ""}" type="button" data-doc-scope="phase">
@@ -6885,7 +7622,7 @@
                 ${allScopeBtnLabel}
               </button>
             </div>
-          </div>
+          </div>`}
 
           <div class="doc-filter-pills">
             <button class="doc-filter-pill ${docStatusFilter === "all" ? "is-active" : ""}" type="button" data-doc-filter="all">
@@ -6926,7 +7663,7 @@
             <td class="col-doc-req"><span class="doc-tbl-date">${del.reqDate || "-"}</span></td>
             <td class="col-doc-upload"><span class="doc-tbl-date">${getDocUploadDateText(del)}</span></td>
             <td class="col-doc-origin"><span class="doc-tbl-origin">${escHTML(getDocUploaderText(del, exp))}</span></td>
-            <td class="col-doc-phase"><span class="doc-tbl-phase">${PHASES[phaseIdx] ? PHASES[phaseIdx].num : phaseIdx + 1}. ${SHORT_PHASE_NAMES[phaseIdx] || phaseName}</span></td>
+            ${isStudyPage ? "" : `<td class="col-doc-phase"><span class="doc-tbl-phase">${PHASES[phaseIdx] ? PHASES[phaseIdx].num : phaseIdx + 1}. ${phaseNameFor(exp, phaseIdx, true)}</span></td>`}
             <td class="col-doc-state">${getTableDocStatusBadge(del.state)}</td>
             <td class="col-doc-actions">
               <div class="doc-tbl-actions is-icons">
@@ -6980,7 +7717,7 @@
         `;
       }).join("") : `
         <tr>
-          <td colspan="${isRoleAdmin ? 10 : 9}" style="padding:28px;text-align:center;color:var(--entity-muted)">
+          <td colspan="${(isRoleAdmin ? 10 : 9) - (isStudyPage ? 1 : 0)}" style="padding:28px;text-align:center;color:var(--entity-muted)">
             No hay documentos visibles para tu perfil con el filtro seleccionado.
           </td>
         </tr>
@@ -7002,7 +7739,7 @@
                   <th class="col-doc-req">Requerido</th>
                   <th class="col-doc-upload">Subido</th>
                   <th class="col-doc-origin">Subido por</th>
-                  <th class="col-doc-phase">Fase</th>
+                  ${isStudyPage ? "" : `<th class="col-doc-phase">Fase</th>`}
                   <th class="col-doc-state">Estado</th>
                   <th class="col-doc-actions">Acciones</th>
                   <th class="col-doc-notes">Notas</th>
@@ -7138,7 +7875,7 @@
         return true;
       });
 
-      const matchesPhase = (n) => commsPhaseScope === "all" || getNoticePhaseIdx(n) === activeDossierPhase;
+      const matchesPhase = (n) => isStudyPage || commsPhaseScope === "all" || getNoticePhaseIdx(n) === activeDossierPhase;
       const matchesSum = (n) => {
         if (commsSumScope === "all" || !currentSum) return true;
         if (!n.sumId && (!n.suministro || n.suministro === "General")) return true;
@@ -7158,19 +7895,20 @@
       const completedList = roleNotices.filter(n => completedNotices.has(n.id));
 
       const commsScopeBarHTML = `
+        <p class="dossier-avisos-hint">${icon("info", 13)} Los avisos cuentan lo que ha pasado. Lo que tienes que hacer está arriba, en «Acciones pendientes».</p>
         <div class="doc-manager-bar" style="margin-bottom:12px">
           <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            ${isStudyPage ? "" : `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <span style="font-size:0.74rem;font-weight:650;color:var(--entity-muted)">Alcance de fase:</span>
               <div class="avisos-group-buttons">
                 <button class="avisos-group-btn ${commsPhaseScope === "phase" ? "is-active" : ""}" type="button" data-comms-phase-scope="phase">
-                  Fase ${PHASES[activeDossierPhase].num}: ${SHORT_PHASE_NAMES[activeDossierPhase] || PHASES[activeDossierPhase].name} (${countThisPhase})
+                  Fase ${PHASES[activeDossierPhase].num}: ${phaseNameFor(exp, activeDossierPhase, true)} (${countThisPhase})
                 </button>
                 <button class="avisos-group-btn ${commsPhaseScope === "all" ? "is-active" : ""}" type="button" data-comms-phase-scope="all">
                   Todas las fases (${countAllPhases})
                 </button>
               </div>
-            </div>
+            </div>`}
 
             ${expSuministros.length > 1 && currentSum ? `
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -7251,12 +7989,12 @@
             <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;white-space:nowrap">
               ${!isCompleted ? `
                 <button class="admin-quiet-button" type="button" data-go="${n.enlace}">${n.accion || "Ver"}</button>
-                <button class="admin-quiet-button" type="button" data-complete-notice="${n.id}" data-dismiss-notice="${n.id}" title="Marcar aviso como completado" style="color:var(--entity-accent)">
-                  ${icon("check", 12)} Completado
+                <button class="admin-quiet-button" type="button" data-complete-notice="${n.id}" data-dismiss-notice="${n.id}" title="Marcar aviso como leído" style="color:var(--entity-accent)">
+                  ${icon("check", 12)} Leído
                 </button>
               ` : `
-                <button class="admin-quiet-button" type="button" data-restore-notice="${n.id}" style="color:var(--entity-accent)" title="Reabrir aviso">
-                  ${icon("check", 12)} Reabrir
+                <button class="admin-quiet-button" type="button" data-restore-notice="${n.id}" style="color:var(--entity-accent)" title="Marcar aviso como no leído">
+                  ${icon("refresh", 12)} No leído
                 </button>
               `}
             </div>
@@ -7272,7 +8010,7 @@
             ${tableHeaderHTML}
             ${activeNotices.length ? sortNotices(activeNotices).map(n => renderDossierNoticeRow(n)).join("") : `
               <div style="padding:36px;text-align:center;color:var(--entity-muted)">
-                No hay avisos pendientes con el filtro de alcance seleccionado.
+                No hay avisos sin leer.
               </div>
             `}
           </section>
@@ -7280,8 +8018,8 @@
           ${completedList.length ? `
             <details class="admin-discarded-details">
               <summary id="toggleDiscardedSummary">
-                <span>${icon("check", 14)} Ver completados de este expediente (${completedList.length})</span>
-                <span style="font-size:0.72rem;color:var(--entity-faint)">Desplegar para revisar o reabrir</span>
+                <span>${icon("check", 14)} Avisos leídos (${completedList.length})</span>
+                <span style="font-size:0.72rem;color:var(--entity-faint)">Desplegar para revisarlos</span>
               </summary>
               <div class="admin-discarded-list">
                 ${sortNotices(completedList).map(n => renderDossierNoticeRow(n, true)).join("")}
@@ -7322,7 +8060,7 @@
           <button type="button" class="dossier-sticky-link dossier-sticky-exp" data-sticky-jump="dossierAnchorExp" title="Ir a la ficha del expediente"><b>${exp.id}</b> ${escHTML(v.tituloGenerico)}</button>
           ${currentSum ? `<i>/</i><button type="button" class="dossier-sticky-link" data-sticky-jump="dossierAnchorSums" title="Ir a los suministros"><b>${currentSum.id}</b> ${escHTML(currentSum.tipo)}</button>` : ""}
           <i>/</i>
-          <button type="button" class="dossier-sticky-link dossier-sticky-phase" data-sticky-jump="dossierAnchorPhases" title="Ir al selector de fases">Fase ${PHASES[activeDossierPhase].num} · ${PHASES[activeDossierPhase].name}</button>
+          <button type="button" class="dossier-sticky-link dossier-sticky-phase" data-sticky-jump="dossierAnchorPhases" title="Ir al selector de fases">Fase ${PHASES[activeDossierPhase].num} · ${phaseNameFor(exp, activeDossierPhase)}</button>
           <i>/</i>
           <button type="button" class="dossier-sticky-link" data-sticky-jump="dossierAnchorTabs" title="Ir a las pestañas">${escHTML(({ deliverables: "Documentación", incidents: "Registro", comms: "Avisos", notes: "Anotaciones", passport: "Certificado SOFEIN", history: "Historial" })[activeDossierTab] || "Documentación")}</button>
         </div>
@@ -7346,13 +8084,13 @@
                 ${icon("shield", 18)}
               </span>
               <div>
-                <strong style="color:var(--entity-text);font-size:0.88rem">Expediente pendiente de validación por SOFEIN</strong>
-                <p style="margin:2px 0 0;font-size:0.75rem;color:var(--entity-muted)">Este expediente fue remitido por el constructor y requiere verificación técnica de pliegos antes de iniciar la fase de proveedores.</p>
+                <strong style="color:var(--entity-text);font-size:0.88rem">${isStudyPage ? "Estudio" : "Expediente"} pendiente de validación por SOFEIN</strong>
+                <p style="margin:2px 0 0;font-size:0.75rem;color:var(--entity-muted)">${exp.solicitante ? `Lo ha solicitado ${escHTML(solicitanteTexto(exp.solicitante))}, de ${escHTML(exp.cliente)}.` : "Lo ha solicitado el cliente."} Hay que revisar los pliegos antes de buscar proveedores.</p>
               </div>
             </div>
             ${activeRole === "admin" ? `
               <button class="admin-primary-button" type="button" data-validate-exp="${exp.id}" style="white-space:nowrap">
-                ${icon("check", 14)} Validar y Activar Expediente
+                ${icon("check", 14)} Validar y activar ${isStudyPage ? "estudio" : "expediente"}
               </button>
             ` : `
               <span style="font-size:0.75rem;color:var(--entity-warning);font-weight:600">En revisión técnica por SOFEIN</span>
@@ -7364,7 +8102,7 @@
           <div class="exp-closed-banner">
             <span class="exp-closed-banner-icon">${icon("archive", 18)}</span>
             <div>
-              <strong>Expediente cerrado${exp.fechaCierre ? ` el ${escHTML(exp.fechaCierre)}` : ""} sin finalizar · ${escHTML(getMotivoCierreLabel(exp) || "Motivo sin indicar")}</strong>
+              <strong>${isStudyPage ? "Estudio" : "Expediente"} cerrado${exp.fechaCierre ? ` el ${escHTML(exp.fechaCierre)}` : ""} sin finalizar · ${escHTML(getMotivoCierreLabel(exp) || "Motivo sin indicar")}</strong>
               ${exp.motivoCierreDetalle ? `<p>${escHTML(exp.motivoCierreDetalle)}</p>` : ""}
             </div>
           </div>
@@ -7449,6 +8187,19 @@
             </div>
           </div>
 
+          ${(() => {
+            // Pendientes dentro de la caja blanca, sin caja naranja (reunión 1 dic), y lo primero que se lee (Ángel, 23 dic)
+            const acts = (!expView.cerrado && v.hasPendingAction) ? getExpPendingActions(expView, activeRole) : [];
+            if (!acts.length) return "";
+            return `
+              <div class="dossier-pending-inline is-top">
+                <span class="exp-v2-label"><i class="dossier-pending-dot"></i>${acts.length === 1 ? "1 acción pendiente" : `${acts.length} acciones pendientes`}</span>
+                <ul>
+                  ${acts.map(a => `<li><a href="${a.go}" data-pending-go="${a.go}">${escHTML(a.label)} ${icon("chevron", 11)}</a></li>`).join("")}
+                </ul>
+              </div>`;
+          })()}
+
           ${isStudyPage ? renderStudyStatusBar(exp, currentSum) : renderOrderStatusBar(exp, currentSum, activeRole)}
 
           <h2 class="dossier-exp-generic-title">${v.tituloGenerico}</h2>
@@ -7458,10 +8209,10 @@
               <span class="exp-v2-label">${summaryNumSuministrosLabel}</span>
               <strong class="exp-v2-val">${summaryNumSuministrosVal}</strong>
             </div>
-            <div class="dossier-exp-summary-item">
+            ${!isStudyPage ? `<div class="dossier-exp-summary-item">
               <span class="exp-v2-label">${summaryBudgetLabel}</span>
               <strong class="exp-v2-val">${summaryBudgetVal}</strong>
-            </div>
+            </div>` : ""}
             ${canRoleSeeDestino(activeRole) ? `<div class="dossier-exp-summary-item">
               <span class="exp-v2-label">Destino</span>
               <strong class="exp-v2-val" title="${exp.destinatarioFinal}">${exp.destinatarioFinal}</strong>
@@ -7470,6 +8221,10 @@
               <span class="exp-v2-label">${activeRole === "proveedor" && isConvencional(exp) ? "Cliente" : "Cliente (constructor)"}</span>
               <strong class="exp-v2-val" title="${escHTML(partyNameFor(exp, "cliente", exp.cliente))}">${escHTML(partyNameFor(exp, "cliente", exp.cliente))}</strong>
             </div>
+            ${isStudyPage && exp.solicitante ? `<div class="dossier-exp-summary-item">
+              <span class="exp-v2-label">Solicitado por</span>
+              <strong class="exp-v2-val" title="${escHTML(solicitanteTexto(exp.solicitante))}">${escHTML(exp.solicitante.nombre)}${exp.solicitante.cargo ? ` <small class="exp-v2-sub">${escHTML(exp.solicitante.cargo)}</small>` : ""}</strong>
+            </div>` : ""}
             <div class="dossier-exp-summary-item">
               <span class="exp-v2-label">Próxima entrega ${renderEntregasInfo(exp)}</span>
               <div class="exp-v2-delivery-wrap" style="justify-content:flex-start">
@@ -7479,23 +8234,30 @@
             </div>
           </div>
           ${(() => {
-            // Reunión 1 dic: pendientes dentro de la caja blanca, sin caja naranja; los enlaces bajan a su sitio
-            const acts = (!expView.cerrado && v.hasPendingAction) ? getExpPendingActions(expView, activeRole) : [];
-            if (!acts.length) return "";
+            const conv = isConvencional(exp);
+            if (isStudyPage && conv) return "";
+            const directo = exp.origen === "directo";
+            const servicios = getExpServicios(expView);
+            const editable = isRoleAdmin && (directo || (!conv && (expView._xpNum || 1) === 1)) && !expView.cerrado && !expView.finalizado;
+            if (!servicios.length && !editable) return "";
+            const propios = (exp.servicios || []).length;
+            const nota = editable && !directo ? "Los del proveedor van en su cotización. Añade aquí solo los que cobre SOFEIN." : servicios.length && !isStudyPage ? "Incluidos en el presupuesto." : "";
             return `
-              <div class="dossier-pending-inline">
-                <span class="exp-v2-label"><i class="dossier-pending-dot"></i>${acts.length === 1 ? "1 acción pendiente" : `${acts.length} acciones pendientes`}</span>
-                <ul>
-                  ${acts.map(a => `<li><a href="${a.go}" data-pending-go="${a.go}">${escHTML(a.label)} ${icon("chevron", 11)}</a></li>`).join("")}
-                </ul>
+              <div class="dossier-exp-notes dossier-servicios">
+                <div class="dossier-servicios-head">
+                  <span class="exp-v2-label">${icon("truck", 12)} Servicios adicionales ${isRoleAdmin ? renderVisibilityHint(conv ? "SOFEIN y el cliente" : "SOFEIN, el cliente y el proveedor que lo cobre") : ""}</span>
+                  ${editable ? `<button type="button" class="admin-quiet-button" data-edit-servicios="${exp.id}">${icon(propios ? "edit" : "plus", 12)} ${propios ? "Editar" : "Añadir servicio"}</button>` : ""}
+                </div>
+                ${servicios.length ? `<div class="servicios-read">${renderServiciosReadHTML(servicios)}</div>` : ""}
+                ${nota ? `<small>${nota}</small>` : ""}
               </div>`;
           })()}
-          ${exp.notas && (isRoleAdmin || (exp.notasVisibleTo || ["admin", "cliente"]).includes(activeRole)) ? `
+          ${getExpNotas(exp, activeRole).map(n => `
             <div class="dossier-exp-notes">
-              <span class="exp-v2-label">${icon("edit", 12)} Notas del expediente ${isRoleAdmin ? renderVisibilityHint((exp.notasVisibleTo || ["admin", "cliente"]).length === 1 ? "solo SOFEIN (interna)" : ["SOFEIN", ...(exp.notasVisibleTo || ["admin", "cliente"]).filter(r => r !== "admin").map(r => r === "cliente" ? "cliente" : "proveedor")].join(", ")) : ""}</span>
-              <p>${escHTML(exp.notas)}</p>
+              <span class="exp-v2-label">${icon("edit", 12)} Notas del ${exp.origen === "directo" ? "expediente" : "estudio"} ${isRoleAdmin ? renderVisibilityHint(notaVisibilityText(n.visibleTo)) : ""}</span>
+              <p>${escHTML(n.texto)}</p>
             </div>
-          ` : ""}
+          `).join("")}
         </section>
 
         <!-- 2. Suministros del expediente (Filtrados por perfil, con título más legible) -->
@@ -7511,7 +8273,7 @@
               <span>Fases${currentSum ? ` del suministro ${currentSum.id} (${currentSum.tipo})` : " del expediente"}</span>
             </span>
             <span style="font-size:0.76rem;color:var(--entity-accent);font-weight:650">
-              ${isCurrentContextClosed ? `Cerrado en la fase ${PHASES[activeEntityPhaseActual].num}. ${PHASES[activeEntityPhaseActual].name}` : isCurrentContextFinished ? `Finalizado · ${PHASES.length}/${PHASES.length} fases completadas` : `Fase activa: ${PHASES[activeEntityPhaseActual].num}. ${PHASES[activeEntityPhaseActual].name}`}
+              ${isCurrentContextClosed ? `Cerrado en la fase ${PHASES[activeEntityPhaseActual].num}. ${phaseNameFor(exp, activeEntityPhaseActual)}` : isCurrentContextFinished ? `Finalizado · ${PHASES.length}/${PHASES.length} fases completadas` : `Fase activa: ${PHASES[activeEntityPhaseActual].num}. ${phaseNameFor(exp, activeEntityPhaseActual)}`}
             </span>
           </div>
           <div class="dossier-stepper ${activeRole === "proveedor" ? "is-provider-phases" : "is-4-phases"} is-full-width">
@@ -7548,9 +8310,9 @@
 
         <!-- 6. Menú de Secciones del Expediente -->
         <div class="dossier-tabs" id="dossierAnchorTabs">
-          <button class="dossier-tab-btn ${activeDossierTab === "deliverables" ? "is-active" : ""}" type="button" data-switch-dossier-tab="deliverables">
+          ${canSeeDocsTab ? `<button class="dossier-tab-btn ${activeDossierTab === "deliverables" ? "is-active" : ""}" type="button" data-switch-dossier-tab="deliverables">
             ${icon("file", 16)} Documentación
-          </button>
+          </button>` : ""}
           ${!isStudyPage ? `<button class="dossier-tab-btn ${activeDossierTab === "incidents" ? "is-active" : ""}" type="button" data-switch-dossier-tab="incidents">
             ${icon("alert", 16)} Registro de incidencias y cambios
             ${totalRegistroBadge ? `<b class="badge">${totalRegistroBadge}</b>` : ""}
@@ -7806,7 +8568,7 @@
       });
       mainAvisosHTML = Object.keys(groups).map(expId => {
         const exp = getActiveExpediente(expId);
-        const phaseName = PHASES[exp.faseActual] ? PHASES[exp.faseActual].name : "";
+        const phaseName = PHASES[exp.faseActual] ? phaseNameFor(exp, exp.faseActual) : "";
         const groupNotices = sortNotices(groups[expId]);
         return `
           <section class="avisos-group-card">
@@ -7993,7 +8755,7 @@
       case "tipo": return s.tipo;
       case "descripcion": return s.descripcion || "";
       case "unidades": return s.unidades;
-      case "expediente": return s.expId;
+      case "expediente": return s.expId || "Sin estudio";
       case "proveedor": return s.proveedor;
       case "cliente": return s.cliente;
       case "destino": return s.destino;
@@ -8141,13 +8903,13 @@
       }
       case "descripcion": {
         const descs = Array.from(new Set(optionRows.map(s => s.descripcion).filter(Boolean))).sort();
-        return descs.map(d => `<option value="${d}" ${suministrosFilters.descripcion === d ? "selected" : ""}>${d.length > 28 ? d.slice(0, 26) + "…" : d}</option>`).join("");
+        return descs.map(d => `<option value="${escHTML(d)}" ${suministrosFilters.descripcion === d ? "selected" : ""}>${escHTML(d.length > 28 ? d.slice(0, 26) + "…" : d)}</option>`).join("");
       }
       case "unidades": {
         return fixedOptions([["gt10k", "&gt; 10.000"], ["1k-10k", "1.000 – 10.000"], ["lt1k", "&lt; 1.000"]]);
       }
       case "expediente": {
-        const exps = Array.from(new Set(optionRows.map(s => s.expId))).sort();
+        const exps = Array.from(new Set(optionRows.map(s => s.expId))).filter(Boolean).sort();
         return exps.map(e => `<option value="${e}" ${suministrosFilters.expediente === e ? "selected" : ""}>${e}</option>`).join("");
       }
       case "proveedor": {
@@ -8159,7 +8921,7 @@
         return clis.map(c => `<option value="${c}" ${suministrosFilters.cliente === c ? "selected" : ""}>${c.length > 22 ? c.slice(0, 20) + "…" : c}</option>`).join("");
       }
       case "destino": {
-        const dests = Array.from(new Set(optionRows.map(s => s.destino))).sort();
+        const dests = Array.from(new Set(optionRows.map(s => s.destino))).filter(Boolean).sort();
         return dests.map(d => `<option value="${d}" ${suministrosFilters.destino === d ? "selected" : ""}>${d.length > 24 ? d.slice(0, 22) + "…" : d}</option>`).join("");
       }
       case "ano": {
@@ -8338,6 +9100,7 @@
               </th>
             `;
           }).join("")}
+          ${role === "admin" ? `<th class="suministros-th suministro-manage-th">Editar</th>` : ""}
         </tr>
       </thead>
     `;
@@ -8369,21 +9132,21 @@
         case "descripcion":
           return `
             <td class="suministro-desc-cell">
-              <span>${s.descripcion || '—'}</span>
+              <span>${escHTML(s.descripcion || "—")}</span>
             </td>
           `;
         case "unidades":
           return `
             <td class="suministro-units">
-              <span>${s.unidades}</span>
+              <span>${escHTML(s.unidades)}</span>
             </td>
           `;
         case "expediente":
           return `
             <td>
-              <a href="#${role}/expedientes/${s.expId}" class="suministro-exp-link" data-row-hint="Abrir expediente ${s.expId}">
+              ${!s.expId ? `<span class="suministro-sin-estudio">Sin estudio</span>` : `<a href="#${role}/${pageSection(phasePageOf(s.faseActual ?? 0))}/${s.expId}" class="suministro-exp-link" data-row-hint="Abrir expediente ${s.expId}">
                 ${s.expId}
-              </a>
+              </a>`}
             </td>
           `;
         case "proveedor":
@@ -8395,13 +9158,13 @@
         case "cliente":
           return `
             <td class="suministro-cli-cell">
-              <span${dirEntityLinkAttrs(s.cliente, "cliente")}>${s.cliente}</span>
+              <span${dirEntityLinkAttrs(s.cliente, "cliente")}>${s.cliente || "—"}</span>
             </td>
           `;
         case "destino":
           return `
             <td class="suministro-dest-cell">
-              <span>${s.destino}</span>
+              <span>${s.destino || "—"}</span>
             </td>
           `;
         case "ano":
@@ -8411,6 +9174,7 @@
             </td>
           `;
         case "fase": {
+          if (!s.expId) return `<td>—</td>`;
           const fInfo = PHASES[s.faseActual] || {};
           const fName = SHORT_PHASE_NAMES[s.faseActual] || fInfo.name || `Fase ${s.faseActual + 1}`;
           return `
@@ -8461,8 +9225,12 @@
     const renderRowHTML = s => {
       const expHash = getSuministroDossierHash(s, role);
       return `
-        <tr class="suministros-row" data-go="${expHash}" data-row-hint="Ver suministro ${s.num} · ${s.expId}" tabindex="0" role="link" aria-label="Ver suministro ${s.num} en expediente ${s.expId}">
+        <tr class="suministros-row" ${s.expId ? `data-go="${expHash}" data-row-hint="Ver suministro ${s.num} · ${s.expId}"` : `data-sum-edit="${s.id}" data-row-hint="Editar ${s.id}"`} tabindex="0" role="link" aria-label="${s.expId ? `Ver suministro ${s.num} en ${s.expId}` : `Editar ${s.id}, sin estudio`}">
           ${visibleCols.map(colId => renderCellHTML(s, colId)).join("")}
+          ${role === "admin" ? `<td class="suministro-manage">
+            <button type="button" class="doc-tbl-icon-btn" data-sum-edit="${s.id}" data-tip="Editar" aria-label="Editar ${s.id}">${icon("edit", 14)}</button>
+            <button type="button" class="doc-tbl-icon-btn is-danger" data-sum-delete="${s.id}" data-tip="Eliminar" aria-label="Eliminar ${s.id}">${icon("x", 14)}</button>
+          </td>` : ""}
         </tr>
       `;
     };
@@ -8552,8 +9320,10 @@
         </div>
         ${role === "cliente" ? `
           <button class="admin-primary-button" type="button" data-go="#cliente/nuevo">
-            ${icon("plus", 14)} Solicitar Expediente
+            ${icon("plus", 14)} Solicitar estudio
           </button>
+        ` : role === "admin" ? `
+          <button class="admin-primary-button" type="button" data-sum-new>${icon("plus", 14)} Nuevo suministro</button>
         ` : ""}
       </div>
 
@@ -8916,6 +9686,8 @@
         { key: "tipo", label: "Tipo de producto", type: "tags", single: true, createLabel: "Crear", placeholder: "Elige o crea un tipo", required: true, minWidth: "180px", tag: true,
           suggest: () => uniqueCatalogValues("productos", "tipo", PRODUCTO_TIPOS) },
         { key: "subtipo", label: "Subtipo", placeholder: "Ej: Hormigón", minWidth: "150px" },
+        { key: "detalles", label: "Detalle", type: "tags", createLabel: "Añadir", placeholder: "Ej: Roble", minWidth: "180px", tag: true,
+          suggest: () => uniqueCatalogValues("productos", "detalles") },
         { key: "norma", label: "Norma/s de referencia", type: "tags", createLabel: "Añadir", placeholder: "Añadir norma", minWidth: "220px", tag: true,
           suggest: () => uniqueCatalogValues("productos", "norma") }
       ],
@@ -8943,7 +9715,7 @@
           suggest: () => uniqueCatalogValues("conformidades", "ambito", uniqueCatalogValues("productos", "tipo")) }
       ],
       usageLabel: "Proveedores",
-      usageList: item => DIRECTORIO_PROVEEDORES.filter(p => (p.conformidades || p.homologaciones || []).includes(item.nombre)),
+      usageList: item => DIRECTORIO_PROVEEDORES.filter(p => getAllConformidades(p).includes(item.nombre)),
       usageQuery: item => item.nombre || "",
       usage: item => CATALOG_DEFS.conformidades.usageList(item).length
     }
@@ -9179,6 +9951,11 @@
     `;
   }
 
+  function nextCatalogId(kind) {
+    const maxNum = CATALOGOS[kind].reduce((m, i) => Math.max(m, parseInt(String(i.id).split("-")[1], 10) || 0), 0);
+    return `${CATALOG_DEFS[kind].idPrefix}-${String(maxNum + 1).padStart(2, "0")}`;
+  }
+
   function saveCatalogRow(kind, rowId) {
     const def = CATALOG_DEFS[kind];
     const row = document.querySelector(`[data-cat-row="${rowId}"][data-cat-kind="${kind}"]`);
@@ -9213,8 +9990,7 @@
     }
 
     if (rowId === "__new") {
-      const maxNum = list.reduce((m, i) => Math.max(m, parseInt(String(i.id).split("-")[1], 10) || 0), 0);
-      const item = { id: `${def.idPrefix}-${String(maxNum + 1).padStart(2, "0")}`, ...values };
+      const item = { id: nextCatalogId(kind), ...values };
       list.unshift(item);
       showToast(`✓ ${def.singular.charAt(0).toUpperCase() + def.singular.slice(1)} "${item.nombre}" añadido al catálogo`);
     } else {
@@ -9235,6 +10011,9 @@
       DIRECTORIO_PROVEEDORES.forEach(p => {
         ["conformidades", "homologaciones"].forEach(field => {
           if (Array.isArray(p[field])) p[field] = p[field].map(c => (c === item.nombre ? values.nombre : c));
+        });
+        Object.values(p.suministrosCondiciones || {}).forEach(cond => {
+          if (Array.isArray(cond.conformidades)) cond.conformidades = cond.conformidades.map(c => (c === item.nombre ? values.nombre : c));
         });
       });
     }
@@ -9455,7 +10234,7 @@
               <td>
                 <div style="display:flex;align-items:center;gap:8px;min-width:0">
                   <span class="admin-client-initials" style="width:26px;height:26px;min-width:26px;min-height:26px;max-width:26px;max-height:26px;flex:0 0 26px;flex-shrink:0;border-radius:50%;font-size:0.68rem;aspect-ratio:1">${p.nombre.slice(0, 2).toUpperCase()}</span>
-                  <strong style="font-size:0.78rem">${p.nombre}</strong>
+                  <span class="dir-name"><strong style="font-size:0.78rem">${escHTML(p.nombre)}</strong>${renderNotaInternaHint(p)}</span>
                 </div>
               </td>
             `;
@@ -9468,7 +10247,7 @@
           case "activos":
             return `<td>${renderProveedorActivosCell(p, idx, total)}</td>`;
           case "conformidades":
-            return `<td>${renderConformidadesTags(p.conformidades || p.homologaciones)}</td>`;
+            return `<td>${renderConformidadesTags(getAllConformidades(p))}</td>`;
           case "contacto":
             return `
               <td class="dir-cell-contact">
@@ -9490,7 +10269,7 @@
               <td>
                 <div style="display:flex;align-items:center;gap:8px;min-width:0">
                   <span class="admin-client-initials" style="width:26px;height:26px;min-width:26px;min-height:26px;max-width:26px;max-height:26px;flex:0 0 26px;flex-shrink:0;border-radius:50%;font-size:0.68rem;aspect-ratio:1;background:#1d426b">${c.nombre.slice(0, 2).toUpperCase()}</span>
-                  <strong style="font-size:0.78rem">${c.nombre}</strong>
+                  <span class="dir-name"><strong style="font-size:0.78rem">${escHTML(c.nombre)}</strong>${renderNotaInternaHint(c)}</span>
                 </div>
               </td>
             `;
@@ -9698,11 +10477,10 @@
                   ` : prvActiveList.map((p, idx) => `
                     <tr>
                       ${visiblePrvCols.map(colId => renderPrvCell(p, colId, idx, prvActiveList.length)).join("")}
-                      <td style="text-align:right">
-                        <button class="admin-quiet-button" type="button" data-org-users-open data-org-type="proveedor" data-org-id="${p.id}" title="Usuarios y actividad">${icon("users", 13)} Usuarios</button>
-                        <button class="admin-quiet-button" type="button" data-edit-dir="proveedor" data-id="${p.id}">
-                          ${icon("edit", 13)} Editar
-                        </button>
+                      <td class="suministro-manage">
+                        <button class="doc-tbl-icon-btn" type="button" data-org-users-open data-org-type="proveedor" data-org-id="${p.id}" data-tip="Usuarios" aria-label="Usuarios y actividad de ${escHTML(p.nombre)}">${icon("users", 14)}</button>
+                        <button class="doc-tbl-icon-btn" type="button" data-edit-dir="proveedor" data-id="${p.id}" data-tip="Editar" aria-label="Editar ${escHTML(p.nombre)}">${icon("edit", 14)}</button>
+                        <button class="doc-tbl-icon-btn is-danger" type="button" data-delete-dir="proveedor" data-id="${p.id}" data-tip="Eliminar" aria-label="Eliminar ${escHTML(p.nombre)}">${icon("x", 14)}</button>
                       </td>
                     </tr>
                   `).join("")}
@@ -9762,11 +10540,10 @@
                   ` : cliActiveList.map((c, idx) => `
                     <tr>
                       ${visibleCliCols.map(colId => renderCliCell(c, colId, idx, cliActiveList.length)).join("")}
-                      <td style="text-align:right">
-                        <button class="admin-quiet-button" type="button" data-org-users-open data-org-type="cliente" data-org-id="${c.id}" title="Usuarios y actividad">${icon("users", 13)} Usuarios</button>
-                        <button class="admin-quiet-button" type="button" data-edit-dir="cliente" data-id="${c.id}">
-                          ${icon("edit", 13)} Editar
-                        </button>
+                      <td class="suministro-manage">
+                        <button class="doc-tbl-icon-btn" type="button" data-org-users-open data-org-type="cliente" data-org-id="${c.id}" data-tip="Usuarios" aria-label="Usuarios y actividad de ${escHTML(c.nombre)}">${icon("users", 14)}</button>
+                        <button class="doc-tbl-icon-btn" type="button" data-edit-dir="cliente" data-id="${c.id}" data-tip="Editar" aria-label="Editar ${escHTML(c.nombre)}">${icon("edit", 14)}</button>
+                        <button class="doc-tbl-icon-btn is-danger" type="button" data-delete-dir="cliente" data-id="${c.id}" data-tip="Eliminar" aria-label="Eliminar ${escHTML(c.nombre)}">${icon("x", 14)}</button>
                       </td>
                     </tr>
                   `).join("")}
@@ -9785,7 +10562,7 @@
               <span class="admin-client-initials">${p.nombre.slice(0, 2).toUpperCase()}</span>
               <span class="admin-verified">${icon("shield", 14)} Homologado</span>
             </div>
-            <h2 style="margin:16px 0 4px">${p.nombre}</h2>
+            <h2 style="margin:16px 0 4px">${p.nombre}</h2>${renderNotaInternaHint(p)}
             <div style="display:flex;gap:8px;font-size:0.75rem;color:var(--entity-muted);margin-bottom:12px">
               <span><b>CIF:</b> ${p.cif}</span>
               <span>·</span>
@@ -9802,7 +10579,7 @@
               </div>
               <div>
                 <dt>Cumplimientos</dt>
-                <dd>${renderConformidadesTags(p.conformidades || p.homologaciones)}</dd>
+                <dd>${renderConformidadesTags(getAllConformidades(p))}</dd>
               </div>
             </dl>
             <footer style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid var(--entity-line)">
@@ -9814,6 +10591,7 @@
                         <button class="admin-quiet-button" type="button" data-edit-dir="proveedor" data-id="${p.id}">
                 ${icon("edit", 13)} Editar
               </button>
+              <button class="admin-quiet-button is-danger" type="button" data-delete-dir="proveedor" data-id="${p.id}" title="Eliminar" aria-label="Eliminar ${escHTML(p.nombre)}">${icon("x", 13)}</button>
             </footer>
           </article>
         `).join("");
@@ -9824,7 +10602,7 @@
               <span class="admin-client-initials" style="background:#1d426b">${c.nombre.slice(0, 2).toUpperCase()}</span>
               <span class="admin-verified" style="color:#60a5fa">${icon("shield", 14)} Contratista Activo</span>
             </div>
-            <h2 style="margin:16px 0 4px">${c.nombre}</h2>
+            <h2 style="margin:16px 0 4px">${c.nombre}</h2>${renderNotaInternaHint(c)}
             <div style="display:flex;gap:8px;font-size:0.75rem;color:var(--entity-muted);margin-bottom:12px">
               <span><b>CIF:</b> ${c.cif}</span>
               <span>·</span>
@@ -9849,6 +10627,7 @@
                         <button class="admin-quiet-button" type="button" data-edit-dir="cliente" data-id="${c.id}">
                 ${icon("edit", 13)} Editar
               </button>
+              <button class="admin-quiet-button is-danger" type="button" data-delete-dir="cliente" data-id="${c.id}" title="Eliminar" aria-label="Eliminar ${escHTML(c.nombre)}">${icon("x", 13)}</button>
             </footer>
           </article>
         `).join("");
@@ -10441,6 +11220,8 @@
                 <div class="selector-homologations">
                   ${prv.suministros.map(t => `<span class="selector-homologation-chip">${icon(getSuministroTypeIcon(t), 12)} ${escHTML(t.charAt(0).toUpperCase() + t.slice(1))}</span>`).join("")}
                 </div>
+                ${prv.suministros.filter(t => getConformidadesProducto(prv, t).length).map(t => `<div class="selector-conf-producto"><span>Cumplimientos solo para ${escHTML(t)}</span>${renderConformidadTags(getConformidadesProducto(prv, t))}</div>`).join("")}
+                <p class="b2b-profile-hint">En «Editar» puedes indicar los cumplimientos propios de cada producto.</p>
               ` : `<p class="reg-empty">Sin suministros registrados.</p>`}
             </div>
           </details>
@@ -11317,16 +12098,16 @@
     const prev = lastProgress;
     lastProgress = now;
     if (!prev || !window.SofeinAnimaciones) return;
-    const scene = (phaseIdx, opts) => {
+    const scene = (exp, phaseIdx, opts) => {
       const steps = PHASES.map((p, idx) => ({ p, idx })).filter(x => x.p.page === PHASES[phaseIdx].page);
       const hasta = steps.findIndex(x => x.idx === phaseIdx);
-      window.SofeinAnimaciones.hito({ estaciones: steps.map(x => x.p.name), hasta, desde: hasta - 1, ...opts });
+      window.SofeinAnimaciones.hito({ estaciones: steps.map(x => phaseNameFor(exp, x.idx)), hasta, desde: hasta - 1, ...opts });
       if (toastUntil > Date.now()) keepToast(5400); // que se pueda leer cuando acabe la escena
     };
     const created = EXPEDIENTES.find(e => !prev.exps.has(e.id));
     if (created) {
       const n = SUMINISTROS.filter(s => s.expId === created.id).length;
-      scene(created.faseActual ?? 0, {
+      scene(created, created.faseActual ?? 0, {
         titulo: created.origen === "directo" ? "Expediente creado" : activeRole === "admin" ? "Estudio creado" : "Solicitud enviada",
         detalle: `${created.id} · ${n} ${n === 1 ? "suministro" : "suministros"}`,
         desde: -1
@@ -11340,12 +12121,13 @@
     });
     if (!moved.length) return;
     const s = moved[0];
+    const exp = EXPEDIENTES.find(e => e.id === s.expId);
     const before = prev.sums.get(s.id);
     const after = now.sums.get(s.id);
     const what = `${s.id} ${s.tipo}${moved.length > 1 ? ` y ${moved.length - 1} más` : ""}`;
-    if (after.done && !before.done) scene(PHASES.length - 1, { titulo: "Suministro finalizado", detalle: `${what} · todas las fases completadas`, completo: true });
-    else if (PHASES[before.phase].page !== PHASES[after.phase].page) scene(after.phase, { titulo: "Contrato firmado: pasa a expediente", detalle: what, desde: -1 });
-    else scene(after.phase, { titulo: `Fase ${PHASES[after.phase].num} · ${PHASES[after.phase].name}`, detalle: what });
+    if (after.done && !before.done) scene(exp, PHASES.length - 1, { titulo: "Suministro finalizado", detalle: `${what} · todas las fases completadas`, completo: true });
+    else if (PHASES[before.phase].page !== PHASES[after.phase].page) scene(exp, after.phase, { titulo: "Contrato firmado: pasa a expediente", detalle: what, desde: -1 });
+    else scene(exp, after.phase, { titulo: `Fase ${PHASES[after.phase].num} · ${phaseNameFor(exp, after.phase)}`, detalle: what });
   }
 
   /* ---------- Notificaciones Toast ---------- */
@@ -11933,14 +12715,10 @@
     bindCreateAttachments();
     const createSumsWrap = document.getElementById("suministrosContainer");
     if (createSumsWrap) {
-      createSumsWrap.addEventListener("change", e => {
-        const tipoSel = e.target.closest && e.target.closest("[data-sum-tipo]");
-        if (!tipoSel) return;
-        const subSel = tipoSel.closest(".suministro-item")?.querySelector("[data-sum-subtipo]");
-        if (subSel) subSel.innerHTML = renderSubtipoOptions(tipoSel.value);
-      });
-      createSumsWrap.addEventListener("input", syncCreateExpSummary);
-      createSumsWrap.addEventListener("change", syncCreateExpSummary);
+      bindCreateSuministros(createSumsWrap);
+      bindCreateNotas(document.getElementById("createExpedienteFullForm"));
+      bindServiciosEditor(createSumsWrap.closest("form").querySelector("[data-servicios-editor]"));
+      bindServiciosCobra(createSumsWrap.closest("form"));
       syncCreateExpSummary();
     }
 
@@ -11988,12 +12766,20 @@
       bindCreateFromDoc(document.getElementById("createExpedienteFullForm"), addSuministroRow);
     }
 
+    document.querySelector("[data-edit-servicios]")?.addEventListener("click", e => {
+      const exp = EXPEDIENTES.find(x => x.id === e.currentTarget.dataset.editServicios);
+      if (exp) openServiciosModal(exp);
+    });
+
     // Constructor de Expediente: Envío del Formulario (Pantalla 1)
     const createForm = document.getElementById("createExpedienteFullForm");
     if (createForm) {
       createForm.addEventListener("submit", e => {
         e.preventDefault();
         if (createForm.dataset.reviewed !== "1") {
+          // Un valor nuevo escrito sin pulsar «Añadir» también cuenta
+          createForm.querySelectorAll(".create-nuevo:not([hidden])").forEach(box => commitNuevoValor(box.closest(".suministro-item"), box.dataset.nuevo));
+          if (!readServiciosEditor(createForm.querySelector("[data-servicios-editor]"))) return;
           openCreateReviewModal(createForm, () => { createForm.dataset.reviewed = "1"; createForm.requestSubmit(); });
           return;
         }
@@ -12010,8 +12796,7 @@
         const items = document.querySelectorAll("#suministrosContainer .suministro-item");
         const suministrosList = [];
         items.forEach(it => {
-          const mat = it.querySelector("[data-sum-tipo]")?.value || "Otros";
-          const subtipo = it.querySelector("[data-sum-subtipo]")?.value || "";
+          const { tipo: mat, subtipo, detalle } = readRowProducto(it);
           const units = it.querySelector('[name^="suministro_unidades"]')?.value.trim() || "Cantidad según pliego";
           const espec = it.querySelector('[name^="suministro_especificaciones"]')?.value.trim() || "";
           const pres = it.querySelector('[name^="suministro_presupuesto"]')?.value.trim() || "";
@@ -12023,6 +12808,8 @@
             coste: costeSum,
             material: mat,
             subtipo,
+            detalle,
+            notasInternas: it.querySelector('[name^="suministro_notas"]')?.value.trim() || "",
             unidades: units,
             especificaciones: espec,
             presupuesto: pres,
@@ -12030,7 +12817,6 @@
             adjuntos: readCreateAttachments(it.querySelector(".create-attach"))
           });
         });
-        const notasExpediente = (form.get("notasExpediente") || "").trim();
         const adjuntosGenerales = readCreateAttachments(document.querySelector('#createExpedienteFullForm .create-attach[data-attach-scope="general"]'));
 
         const primaryMat = suministrosList[0] ? suministrosList[0].material : "Material Ferroviario";
@@ -12082,12 +12868,13 @@
           unidades: unitsSummary,
           cliente: cliente,
           destinatarioFinal: dest,
+          solicitante: isRoleAdmin ? null : getClienteSolicitantes()[form.get("solicitante")] || null,
           proceso: isRoleAdmin && form.get("proceso") === "convencional" ? "convencional" : "no_convencional",
           proveedor: directo ? ([...new Set(suministrosList.map(x => x.proveedor))].length === 1 ? suministrosList[0].proveedor : "Varios proveedores") : isRoleAdmin ? "Pendiente de matching y cotización" : "Pendiente de asignación por SOFEIN",
           origen: directo ? "directo" : "estudio",
           presupuestoTotal: presupuesto,
-          notas: notasExpediente,
-          notasVisibleTo: ["admin", ...(!isRoleAdmin || form.get("notasVisCliente") ? ["cliente"] : []), ...(isRoleAdmin && form.get("notasVisProveedor") ? ["proveedor"] : [])],
+          notas: readCreateNotas(createForm),
+          servicios: directo ? readServiciosEditor(createForm.querySelector("[data-servicios-editor]")) || [] : [],
           faseActual: firstPhase, // Estudio: SOFEIN a Proveedores, cliente a Alcance (validación previa). Directo: Gestión del pedido
           plazoPactado: isRoleAdmin ? "45 días" : "Pendiente de cotización",
           plazoRealEstimado: isRoleAdmin ? "45 días" : "Pendiente de validación",
@@ -12106,8 +12893,9 @@
 
         const isMultiSum = suministrosList.length > 1;
         const newSums = [];
+        const lastNum = maxIdNum(SUMINISTROS);
         suministrosList.forEach((s, i) => {
-          const nextIndex = SUMINISTROS.length + 1 + i;
+          const nextIndex = lastNum + 1 + i;
           const numStr = String(nextIndex).padStart(2, "0");
           const effectiveDate = s.fechaObjetivo || fechaObj;
           const sumId = `SUM-${numStr}`;
@@ -12117,9 +12905,13 @@
             num: numStr,
             tipo: s.material,
             subtipo: s.subtipo || "",
-            descripcion: s.subtipo ? `${s.subtipo}${s.especificaciones ? ` · ${s.especificaciones}` : ""}` : s.especificaciones,
+            detalle: s.detalle || "",
+            notasInternas: s.notasInternas,
+            // Subtipo o detalle escrito por el cliente que aún no está en el catálogo: entra al validar SOFEIN
+            nuevoEnCatalogo: createNuevos.some(n => n.tipo === s.material && ((n.subtipo && n.subtipo === s.subtipo && !n.detalles.length) || (n.subtipo === s.subtipo && n.detalles.includes(s.detalle)))),
+            descripcion: [s.subtipo, s.detalle, s.especificaciones].filter(Boolean).join(" · "),
             unidades: s.unidades,
-            unidadesNum: parseInt(s.unidades.replace(/\D/g, ""), 10) || 1,
+            unidadesNum: parseCantidad(s.unidades) || 1,
             especificaciones: s.especificaciones,
             presupuesto: s.presupuesto || null,
             adjunto: sumDocs[0] ? sumDocs[0].file : null,
@@ -12158,6 +12950,7 @@
         SUMINISTROS.unshift(...newSums);
 
         if (directo) {
+          if (newExpediente.servicios.length) recalcPresupuestoDirecto(newExpediente);
           addExpedienteCambioLog(newExpediente, {
             tipo: "Alta de expediente", suministro: "General", fase: EXP_FIRST_PHASE,
             titulo: `SOFEIN crea el expediente desde cero para ${cliente} (${procesoLabel(newExpediente)})`,
@@ -12182,7 +12975,7 @@
         }
         addExpedienteCambioLog(newExpediente, {
           tipo: "Alta de expediente", suministro: "General", fase: 0,
-          titulo: isRoleAdmin ? `SOFEIN crea el estudio para ${cliente}` : `${cliente} solicita el estudio`,
+          titulo: isRoleAdmin ? `SOFEIN crea el estudio para ${cliente}` : `${cliente} solicita el estudio${newExpediente.solicitante ? ` (${newExpediente.solicitante.nombre})` : ""}`,
           detalle: `${newSums.length} ${newSums.length === 1 ? "suministro" : "suministros"}: ${newSums.map(x => `${x.id} ${x.tipo}`).join(", ")}`
         });
         if (isRoleAdmin) {
@@ -12204,7 +12997,7 @@
             roles: ["admin"],
             categoria: "Validación de Expediente",
             titulo: `Solicitud de nuevo estudio (${newId})`,
-            descripcion: `${cliente} ha solicitado el estudio "${newExpediente.tituloGenerico}". Revísalo y valídalo.`,
+            descripcion: `${newExpediente.solicitante ? `${newExpediente.solicitante.nombre}, de ${cliente},` : cliente} ha solicitado el estudio "${newExpediente.tituloGenerico}". Revísalo y valídalo.`,
             accion: "Validar estudio"
           });
           showToast(`✓ Solicitud ${newId} enviada a SOFEIN para validación.`);
@@ -13128,7 +13921,7 @@
           exp: c.exp, sumId: c.sum?.id || null, roles: ["proveedor"],
           categoria: "Cotización",
           titulo: `SOFEIN te pide cotización para ${c.sumLabel}`,
-          descripcion: c.sum ? `${c.sum.unidades} uds · entrega objetivo ${c.sum.fechaEntrega}` : "",
+          descripcion: c.sum ? `${cantidadTexto(c.sum.unidades, c.sum.tipo)} · entrega objetivo ${c.sum.fechaEntrega}` : "",
           accion: "Presentar oferta", ruta: c.ruta
         });
       }
@@ -13137,93 +13930,187 @@
       renderApp();
     });
 
-    // Precio al cliente en vivo (coste de la oferta elegida + margen)
-    const convPreview = () => {
-      const out = document.getElementById("convPricePreview");
-      const pick = document.querySelector('input[name="convPickPrv"]:checked');
-      const mg = document.getElementById("convMarginInput");
-      if (!out || !pick || !mg) return;
-      const coste = Number(pick.dataset.coste) || 0;
-      out.textContent = formatEuro(Math.round(coste * (1 + Math.max(0, Number(mg.value) || 0) / 100)));
-    };
-    document.getElementById("convMarginInput")?.addEventListener("input", convPreview);
-    document.querySelectorAll('input[name="convPickPrv"]').forEach(r => r.addEventListener("change", convPreview));
-
-    // 2. SOFEIN envía su oferta (o una nueva versión) al cliente
-    document.getElementById("sendOfertaClienteBtn")?.addEventListener("click", e => {
+    // Añadir proveedores a una petición ya enviada
+    document.getElementById("addProvidersBtn")?.addEventListener("click", e => {
       if (activeRole !== "admin") return;
       const c = selCtx(e.currentTarget);
       const m = c.matching;
-      const pick = document.querySelector('input[name="convPickPrv"]:checked');
-      const q = pick ? m.cotizaciones[pick.value] : null;
-      if (!q) { showToast("⚠️ Elige la oferta del proveedor"); return; }
-      const mg = Number(document.getElementById("convMarginInput")?.value);
-      if (!Number.isFinite(mg) || mg < 0) { showToast("⚠️ Indica un margen válido"); return; }
-      const prev = m.ofertaSofein ? m.ofertaSofein.versiones : [];
-      const ver = buildOfertaVersion(q, mg, prev.length + 1, todayDocDate());
-      m.ofertaSofein = { proveedorId: q.proveedorId, proveedorNombre: q.nombre, estado: "enviada", versiones: [...prev, ver] };
-      m.faseSelector = "oferta_cliente";
-      m.adjudicacionConfirmadaCliente = false;
-      selectorViewStep = null;
-      pushAutoNotice({
-        exp: c.exp, sumId: c.sum?.id || null, roles: ["cliente"],
-        categoria: "Cotización",
-        titulo: ver.v > 1 ? `SOFEIN te envía una nueva versión de la oferta para ${c.sumLabel}` : `SOFEIN te envía su oferta para ${c.sumLabel}`,
-        descripcion: `${formatEuro(ver.precio)} · entrega ${ver.fechaEntregaIso ? formatIsoDateEs(ver.fechaEntregaIso) : "por acordar"}. Acéptala o pide cambios.`,
-        accion: "Ver oferta", ruta: c.ruta
+      if (!canGestionarOfertas(m)) return;
+      const nuevos = Array.from(document.querySelectorAll("[data-add-prv]:checked")).map(i => DIRECTORIO_PROVEEDORES.find(p => p.id === i.value)).filter(Boolean);
+      if (!nuevos.length) { showToast("⚠️ Marca al menos un proveedor"); return; }
+      nuevos.forEach(prv => {
+        if (!m.proveedoresPreseleccionadosPorAdmin.includes(prv.id)) m.proveedoresPreseleccionadosPorAdmin.push(prv.id);
+        m.proveedoresSeleccionadosPorCliente = [...new Set([...m.proveedoresSeleccionadosPorCliente, prv.id])];
+        if (!m.cotizaciones[prv.id]) m.cotizaciones[prv.id] = emptyQuote(prv);
       });
-      selLog(c, `SOFEIN envía la oferta v${ver.v} al cliente con ${q.nombre} (${c.sumLabel})`, `Coste ${formatEuro(ver.coste)} · margen ${fmtNumEs(ver.margenPct, 0, 1)} % · precio ${formatEuro(ver.precio)}`);
-      addExpedienteCambioLog(c.exp, { tipo: "Oferta", suministro: c.sumRef, fase: 1, titulo: `SOFEIN envía la oferta v${ver.v} para ${c.sumLabel}`, detalle: formatEuro(ver.precio) });
-      showToast(`✓ Oferta v${ver.v} enviada al cliente (${formatEuro(ver.precio)}).`);
+      if (nuevos.some(p => p.id === SELECTOR_MY_PROVIDER_ID)) pushAutoNotice({
+        exp: c.exp, sumId: c.sum?.id || null, roles: ["proveedor"], categoria: "Cotización",
+        titulo: `SOFEIN te pide cotización para ${c.sumLabel}`,
+        descripcion: c.sum ? `${cantidadTexto(c.sum.unidades, c.sum.tipo)} · entrega objetivo ${c.sum.fechaEntrega}` : "",
+        accion: "Presentar oferta", ruta: c.ruta
+      });
+      selLog(c, `SOFEIN pide oferta también a ${nuevos.map(p => p.nombre).join(", ")} (${c.sumLabel})`);
+      selectorViewStep = "peticion_cotizaciones";
+      showToast(`✓ Cotización pedida a ${nuevos.length === 1 ? nuevos[0].nombre : `${nuevos.length} proveedores más`}.`);
       renderApp();
     });
 
-    // 3. El cliente acepta la oferta de SOFEIN o pide cambios
+    // 2. Oferta de SOFEIN: lo escrito se guarda en el borrador y los totales se calculan en vivo
+    const convForm = document.getElementById("convOfferForm");
+    if (convForm && activeRole === "admin") {
+      const exp = getActiveExpediente(convForm.dataset.expId);
+      const draft = getOfertaDraft(exp);
+      const num = v => { const n = parseFloat(v); return n > 0 ? Math.round(n * 100) / 100 : 0; };
+      const refresh = () => {
+        let coste = 0;
+        convForm.querySelectorAll("[data-conv-line]").forEach(line => {
+          const id = line.dataset.convLine;
+          const pick = line.querySelector("[data-conv-pick]:checked");
+          const c = Number(pick?.dataset.coste) || 0;
+          const precio = num(draft.precios[id]);
+          coste += c;
+          const hint = line.querySelector("[data-conv-hint]");
+          if (!hint) return;
+          hint.textContent = precio ? `${formatEuroUnit(precio / (Number(line.dataset.units) || 1))} por unidad${precio < c ? ` · por debajo del coste (${formatEuro(c)})` : ""}` : `Coste del proveedor: ${formatEuro(c)}`;
+          hint.classList.toggle("is-warning-text", precio > 0 && precio < c);
+        });
+        const lineIds = Array.from(convForm.querySelectorAll("[data-conv-line]")).map(l => l.dataset.convLine);
+        const total = sumaPrecios([...lineIds.map(id => ({ precio: num(draft.precios[id]) })), ...draft.servicios.map(x => ({ precio: num(x.precio) }))]);
+        const out = document.getElementById("convTotalPreview");
+        const costeOut = document.getElementById("convCostePreview");
+        if (out) out.textContent = total ? formatEuro(total) : "—";
+        if (costeOut) costeOut.textContent = `Coste de los suministros: ${formatEuro(coste)}`;
+      };
+      convForm.querySelectorAll("[data-conv-pick]").forEach(r => r.addEventListener("change", () => { draft.picks[r.dataset.convPick] = r.value; refresh(); }));
+      convForm.querySelectorAll("[data-conv-price]").forEach(i => i.addEventListener("input", () => { draft.precios[i.dataset.convPrice] = i.value; refresh(); }));
+      convForm.querySelectorAll("[data-conv-serv-name]").forEach(i => i.addEventListener("input", () => { draft.servicios[i.dataset.convServName].nombre = i.value; }));
+      convForm.querySelectorAll("[data-conv-serv-price]").forEach(i => i.addEventListener("input", () => { draft.servicios[i.dataset.convServPrice].precio = i.value; refresh(); }));
+      convForm.querySelectorAll("[data-conv-serv-del]").forEach(b => b.addEventListener("click", () => { draft.servicios.splice(Number(b.dataset.convServDel), 1); renderApp(); }));
+      convForm.querySelectorAll("[data-conv-serv-add]").forEach(b => b.addEventListener("click", () => {
+        const nombre = b.dataset.convServAdd;
+        draft.servicios.push({ nombre, precio: "" });
+        renderApp();
+        document.querySelector(`[data-conv-serv-${nombre ? "price" : "name"}="${draft.servicios.length - 1}"]`)?.focus();
+      }));
+      refresh();
+
+      document.getElementById("sendOfertaClienteBtn")?.addEventListener("click", () => {
+        const items = getConvOfferSums(exp).map(sum => ({ sum, q: getOfertaPick(draft, sum, getQuotesValidadas(ensureSuministroMatching(exp, sum))), precio: num(draft.precios[sum.id]) }));
+        const sinPrecio = items.find(x => !x.precio);
+        if (!items.length || items.some(x => !x.q)) { showToast("⚠️ Falta validar alguna cotización"); return; }
+        if (sinPrecio) { showToast(`⚠️ Escribe el precio al cliente de ${sinPrecio.sum.id}`); convForm.querySelector(`[data-conv-price="${sinPrecio.sum.id}"]`)?.focus(); return; }
+        const servicios = draft.servicios.map(x => ({ nombre: String(x.nombre || "").trim(), precio: num(x.precio) })).filter(x => x.nombre || x.precio);
+        if (servicios.some(x => !x.nombre || !x.precio)) { showToast("⚠️ Cada servicio necesita nombre y precio"); return; }
+        const prev = exp.ofertaSofein ? exp.ofertaSofein.versiones : [];
+        const ver = buildOfertaVersion(items, servicios, prev.length + 1, todayDocDate());
+        exp.ofertaSofein = { versiones: [...prev, ver] };
+        delete exp.ofertaBorrador;
+        syncConvOferta(exp);
+        items.forEach(({ sum }) => { const m = sum.matching; m.faseSelector = "oferta_cliente"; m.adjudicacionConfirmadaCliente = false; });
+        selectorViewStep = null;
+        const n = items.length;
+        const ruta = `selector/${exp.id}?sum=${items[0].sum.id}`;
+        pushAutoNotice({
+          exp, roles: ["cliente"], categoria: "Cotización",
+          titulo: ver.v > 1 ? `SOFEIN te envía una nueva versión de la oferta (${exp.id})` : `SOFEIN te envía su oferta (${exp.id})`,
+          descripcion: `${formatEuro(ver.total)} por ${n === 1 ? "1 suministro" : `${n} suministros`}${servicios.length ? " y servicios" : ""}. Acéptala o pide cambios.`,
+          accion: "Ver oferta", ruta
+        });
+        addExpedienteCambioLog(exp, { tipo: "Oferta", suministro: "General", fase: 1, titulo: `Detalle interno de la oferta v${ver.v}`, detalle: ver.lineas.map(l => `${l.sumId}: ${l.proveedorNombre}, coste ${formatEuro(l.coste)}, precio ${formatEuro(l.precio)}`).join(" · "), soloAdmin: true });
+        addExpedienteCambioLog(exp, { tipo: "Oferta", suministro: "General", fase: 1, titulo: `SOFEIN envía la oferta v${ver.v} al cliente`, detalle: formatEuro(ver.total) });
+        showToast(`✓ Oferta v${ver.v} enviada al cliente (${formatEuro(ver.total)}).`);
+        renderApp();
+      });
+    }
+
+    // 3. El cliente acepta la oferta de SOFEIN o pide cambios (vale para todo el estudio)
+    const responderOferta = (el, estado) => {
+      if (activeRole !== "cliente") return null;
+      const c = selCtx(el);
+      const of = getConvOferta(c.exp);
+      if (!of || of.estado !== "enviada") return null;
+      const txt = (document.getElementById("convOfferComment")?.value || "").trim();
+      if (estado === "cambios" && !txt) { showToast("⚠️ Escribe qué quieres cambiar"); document.getElementById("convOfferComment")?.focus(); return null; }
+      of.estado = estado;
+      of.comentarioCliente = txt;
+      syncConvOferta(c.exp);
+      return { c, of, txt };
+    };
     document.getElementById("acceptOfertaBtn")?.addEventListener("click", e => {
-      if (activeRole !== "cliente") return;
-      const c = selCtx(e.currentTarget);
-      const m = c.matching;
-      const of = getOfertaVigente(m);
-      if (!of) return;
-      of.estado = "aceptada";
-      of.comentarioCliente = (document.getElementById("convOfferComment")?.value || "").trim();
-      m.ofertaSofein.estado = "aceptada";
-      m.adjudicacionConfirmadaCliente = true;
-      m.proveedorAdjudicado = m.ofertaSofein.proveedorNombre;
-      m.requisitosExigidosCliente = (of.conformidades || []).slice();
+      const r = responderOferta(e.currentTarget, "aceptada");
+      if (!r) return;
+      const { c, of } = r;
+      of.lineas.forEach(l => {
+        const m = SUMINISTROS.find(s => s.id === l.sumId)?.matching;
+        if (!m) return;
+        m.adjudicacionConfirmadaCliente = true;
+        m.proveedorAdjudicado = l.proveedorNombre;
+        m.requisitosExigidosCliente = (l.conformidades || []).slice();
+      });
       pushAutoNotice({
-        exp: c.exp, sumId: c.sum?.id || null, roles: ["admin"],
-        categoria: "Adjudicación", tagClass: "complete",
-        titulo: `El cliente acepta la oferta v${of.v} de ${c.sumLabel}`,
-        descripcion: `${formatEuro(of.precio)}. Valida y pasa el suministro a Contrato.`,
+        exp: c.exp, roles: ["admin"], categoria: "Adjudicación", tagClass: "complete",
+        titulo: `El cliente acepta la oferta v${of.v} (${c.exp.id})`,
+        descripcion: `${formatEuro(of.total)}. Valida y pasa el estudio a Contrato.`,
         accion: "Validar y pasar a Contrato", ruta: c.ruta
       });
-      addExpedienteCambioLog(c.exp, { tipo: "Oferta", suministro: c.sumRef, fase: 1, titulo: `El cliente acepta la oferta v${of.v} de ${c.sumLabel}`, detalle: formatEuro(of.precio) });
+      addExpedienteCambioLog(c.exp, { tipo: "Oferta", suministro: "General", fase: 1, titulo: `El cliente acepta la oferta v${of.v}`, detalle: formatEuro(of.total) });
       showToast("✓ Oferta aceptada. SOFEIN prepara el contrato.");
       renderApp();
     });
 
     document.getElementById("requestOfertaChangesBtn")?.addEventListener("click", e => {
-      if (activeRole !== "cliente") return;
-      const c = selCtx(e.currentTarget);
-      const of = getOfertaVigente(c.matching);
-      const txt = (document.getElementById("convOfferComment")?.value || "").trim();
-      if (!of) return;
-      if (!txt) { showToast("⚠️ Escribe qué quieres cambiar"); document.getElementById("convOfferComment")?.focus(); return; }
-      of.estado = "cambios";
-      of.comentarioCliente = txt;
-      c.matching.ofertaSofein.estado = "cambios";
+      const r = responderOferta(e.currentTarget, "cambios");
+      if (!r) return;
+      const { c, of, txt } = r;
       pushAutoNotice({
-        exp: c.exp, sumId: c.sum?.id || null, roles: ["admin"],
-        categoria: "Cotización", tagClass: "rejected",
-        titulo: `El cliente pide cambios en la oferta v${of.v} de ${c.sumLabel}`,
+        exp: c.exp, roles: ["admin"], categoria: "Cotización", tagClass: "rejected",
+        titulo: `El cliente pide cambios en la oferta v${of.v} (${c.exp.id})`,
         descripcion: txt,
         accion: "Preparar nueva versión", ruta: c.ruta
       });
-      addExpedienteCambioLog(c.exp, { tipo: "Oferta", suministro: c.sumRef, fase: 1, titulo: `El cliente pide cambios en la oferta v${of.v} de ${c.sumLabel}`, detalle: txt });
+      addExpedienteCambioLog(c.exp, { tipo: "Oferta", suministro: "General", fase: 1, titulo: `El cliente pide cambios en la oferta v${of.v}`, detalle: txt });
       showToast("✓ Petición de cambios enviada a SOFEIN.");
       renderApp();
     });
+
+    // SOFEIN valida la aceptación: todos los suministros de la oferta pasan juntos a Contrato
+    const formalizarConvOferta = (c, of) => {
+      const exp = c.exp;
+      const sums = of.lineas.map(l => ({ l, sum: SUMINISTROS.find(s => s.id === l.sumId) })).filter(x => x.sum);
+      sums.forEach(({ l, sum }) => {
+        ensureSuministroMatching(exp, sum).faseSelector = "adjudicado";
+        sum.proveedor = l.proveedorNombre;
+        sum.faseActual = Math.max(sum.faseActual ?? 0, CONTRACT_PHASE);
+        sum.faseNombre = `${PHASES[CONTRACT_PHASE].num}. ${PHASES[CONTRACT_PHASE].name}`;
+        sum.costeProveedor = formatEuro(l.coste);
+        sum.presupuesto = formatEuro(l.precio);
+        if (l.fechaEntregaIso) { sum.fechaEntregaIso = l.fechaEntregaIso; sum.fechaEntrega = formatIsoDateEs(l.fechaEntregaIso); }
+        const map = getSumDelivMap(exp, sum);
+        if (!map[CONTRACT_PHASE]) map[CONTRACT_PHASE] = [];
+        if (/iberrail/i.test(l.proveedorNombre)) pushAutoNotice({
+          exp, sumId: sum.id, roles: ["proveedor"], categoria: "Adjudicación",
+          titulo: `Tu oferta para ${sum.id} (${sum.tipo}) ha sido adjudicada`,
+          descripcion: "SOFEIN prepara el contrato de fabricación; te llegará para firmarlo.",
+          accion: "Ver cotizaciones", ruta: "cotizaciones"
+        });
+      });
+      const prvs = [...new Set(of.lineas.map(l => l.proveedorNombre))];
+      exp.proveedor = prvs.length === 1 ? prvs[0] : "Varios proveedores";
+      exp.presupuestoTotal = formatEuro(of.total);
+      exp.faseActual = Math.max(exp.faseActual ?? 0, CONTRACT_PHASE);
+      selectorViewStep = null;
+      activeDossierSuministroId = sums[0].sum.id;
+      activeDossierPhase = CONTRACT_PHASE;
+      pushAutoNotice({
+        exp, roles: ["cliente"], categoria: "Adjudicación", tagClass: "complete",
+        titulo: `SOFEIN confirma tu aceptación de la oferta (${exp.id})`,
+        descripcion: "El estudio pasa a la fase Contrato: te llegarán los contratos comerciales para firmarlos.",
+        accion: "Ver estudio", tab: "deliverables"
+      });
+      selLog(c, `SOFEIN valida la oferta v${of.v} y pasa a Contrato ${of.lineas.map(l => l.sumId).join(", ")}`, formatEuro(of.total));
+      showToast(`✓ Oferta validada. ${sums.length === 1 ? `${sums[0].sum.id} pasa` : `Los ${sums.length} suministros pasan`} a la fase Contrato.`);
+      location.hash = `#admin/estudios/${exp.id}?sumId=${sums[0].sum.id}`;
+    };
 
     // 2. Preselección: el cliente (o SOFEIN en su nombre) marca a quién pedir cotización
     document.querySelectorAll("[data-client-select-prv]").forEach(chk => {
@@ -13308,7 +14195,7 @@
           exp: c.exp, sumId: c.sum?.id || null, roles: ["proveedor"],
           categoria: "Cotización",
           titulo: `SOFEIN te pide cotización para ${c.sumLabel}`,
-          descripcion: `Expediente ${c.exp.id} · ${c.sum ? `${c.sum.unidades} uds · entrega objetivo ${c.sum.fechaEntrega}` : ""}`,
+          descripcion: `Expediente ${c.exp.id} · ${c.sum ? `${cantidadTexto(c.sum.unidades, c.sum.tipo)} · entrega objetivo ${c.sum.fechaEntrega}` : ""}`,
           accion: "Presentar oferta", ruta: c.ruta
         });
       }
@@ -13348,6 +14235,20 @@
         totalInput.value = unit > 0 ? formatEuro(unit * Number(totalInput.dataset.units || 1)) : "";
       };
       unitInput.addEventListener("input", syncTotal);
+      // Total con servicios, a medida que el proveedor los escribe
+      const quoteForm = document.getElementById("providerQuoteForm");
+      const servBox = quoteForm?.querySelector("[data-servicios-editor]");
+      const servTotal = document.getElementById("quoteServicesTotal");
+      if (servBox && servTotal) {
+        bindServiciosEditor(servBox);
+        const syncServ = () => {
+          const servicios = Array.from(servBox.querySelectorAll("[data-servicio-precio]")).map(i => ({ precio: parseFloat(i.value) || 0 }));
+          const suministro = (parseFloat(unitInput.value) || 0) * Number(totalInput.dataset.units || 1);
+          servTotal.textContent = sumaPrecios(servicios) > 0 ? `Total con servicios: ${formatEuro(sumaPrecios([{ precio: suministro }, ...servicios]))}` : "";
+        };
+        quoteForm.addEventListener("input", syncServ);
+        syncServ();
+      }
     }
 
     // 3. El proveedor envía o actualiza su oferta
@@ -13364,6 +14265,8 @@
         showToast(`⚠️ La validez mínima de la oferta es de ${QUOTE_MIN_VALIDEZ_DIAS} días naturales`);
         return;
       }
+      const servicios = readServiciosEditor(form.querySelector("[data-servicios-editor]"));
+      if (!servicios) return;
       const units = getSumUnidadesNum(c.sum);
       const isUpdate = getQuoteEstado(m, SELECTOR_MY_PROVIDER_ID) === "enviada";
       const now = new Date();
@@ -13376,6 +14279,7 @@
         sede: prv.sede,
         precioUnitario: Math.round(unit * 100) / 100,
         precioTotal: Math.round(unit * units * 100) / 100,
+        servicios,
         fechaEntregaIso: document.getElementById("quoteDeliveryDate")?.value || c.sum?.fechaEntregaIso || "",
         condicionesPago: document.getElementById("quotePaymentCond")?.value || prv.condicionesPago,
         validezDias: validez,
@@ -13389,16 +14293,16 @@
       if (mj && mj.estado === "enviada") {
         mj.estado = "respondida";
         q.validacion = prevQuote.validacion === "validada" ? "validada" : prevQuote.validacion;
-        pushAutoNotice({ exp: c.exp, sumId: c.sum?.id || null, roles: ["cliente"], categoria: "Cotización", tagClass: "complete", titulo: `${prv.nombre} ha mejorado su oferta (${c.sumLabel})`, descripcion: `${formatEuro(q.precioTotal)} · entrega ${formatIsoDateEs(q.fechaEntregaIso)}. Revísala en la comparativa.`, accion: "Ver comparativa", ruta: c.ruta });
+        pushAutoNotice({ exp: c.exp, sumId: c.sum?.id || null, roles: ["cliente"], categoria: "Cotización", tagClass: "complete", titulo: `${prv.nombre} ha mejorado su oferta (${c.sumLabel})`, descripcion: `${formatEuro(getQuoteTotal(q))} · entrega ${formatIsoDateEs(q.fechaEntregaIso)}. Revísala en la comparativa.`, accion: "Ver comparativa", ruta: c.ruta });
       }
       pushAutoNotice({
         exp: c.exp, sumId: c.sum?.id || null, roles: ["admin"],
         categoria: "Cotización",
         titulo: `${prv.nombre} ha ${isUpdate ? "actualizado" : "enviado"} su cotización (${c.sumLabel})`,
-        descripcion: `${formatEuro(q.precioTotal)} · entrega ${formatIsoDateEs(q.fechaEntregaIso)}. Valídala para que el cliente pueda compararla.`,
+        descripcion: `${formatEuro(getQuoteTotal(q))} · entrega ${formatIsoDateEs(q.fechaEntregaIso)}. Valídala para que el cliente pueda compararla.`,
         accion: "Validar cotización", ruta: c.ruta
       });
-      selLog(c, `${prv.nombre} ${isUpdate ? "actualiza" : "envía"} su cotización: ${formatEuro(q.precioTotal)}`, `Entrega ${formatIsoDateEs(q.fechaEntregaIso)} · ${q.condicionesPago} · validez ${q.validezDias} días`);
+      selLog(c, `${prv.nombre} ${isUpdate ? "actualiza" : "envía"} su cotización: ${formatEuro(getQuoteTotal(q))}`, `Entrega ${formatIsoDateEs(q.fechaEntregaIso)} · ${q.condicionesPago} · validez ${q.validezDias} días`);
       showToast(`✓ Cotización ${isUpdate ? "actualizada" : "enviada"} a SOFEIN.`);
       renderApp();
     });
@@ -13413,6 +14317,10 @@
         if (!q) return;
         q.validacion = btn.dataset.quoteValidate ? "validada" : undefined;
         if (q.validacion) selLog(c, `SOFEIN valida la oferta de ${q.nombre} (${c.sumLabel})`);
+        if (q.validacion && c.matching.faseSelector === "comparativa") {
+          pushAutoNotice({ exp: c.exp, sumId: c.sum?.id || null, roles: ["cliente"], categoria: "Cotización", titulo: `Nueva oferta para ${c.sumLabel}`, descripcion: `SOFEIN ha añadido la oferta de ${q.nombre} a la comparativa.`, accion: "Comparar ofertas", ruta: c.ruta });
+          showToast(`✓ Oferta de ${q.nombre} añadida a la comparativa del cliente.`);
+        }
         renderApp();
       });
     });
@@ -13445,6 +14353,7 @@
       if (activeRole !== "admin") return;
       const c = selCtx(e.currentTarget);
       c.matching.faseSelector = "comparativa";
+      c.matching.soloValidadas = true; // las que lleguen después se ven cuando SOFEIN las valide
       selectorViewStep = null;
       pushAutoNotice({
         exp: c.exp, sumId: c.sum?.id || null, roles: ["cliente"],
@@ -13590,6 +14499,8 @@
       const c = selCtx(e.currentTarget);
       const m = c.matching;
       if (!m.proveedorAdjudicado || !m.adjudicacionConfirmadaCliente) return;
+      const ofEstudio = isConvencional(c.exp) ? getConvOferta(c.exp) : null;
+      if (ofEstudio) { formalizarConvOferta(c, ofEstudio); return; }
       const q = Object.values(m.cotizaciones).find(x => x.nombre === m.proveedorAdjudicado);
       m.faseSelector = "adjudicado";
       selectorViewStep = null;
@@ -13598,11 +14509,9 @@
         // La adjudicación lleva el suministro a la fase Contrato del Estudio
         c.sum.faseActual = Math.max(c.sum.faseActual ?? 0, CONTRACT_PHASE);
         c.sum.faseNombre = `${PHASES[CONTRACT_PHASE].num}. ${PHASES[CONTRACT_PHASE].name}`;
-        const ofConv = isConvencional(c.exp) ? getOfertaVigente(m) : null;
-        if (ofConv) c.sum.costeProveedor = formatEuro(ofConv.coste);
         if (q) {
-          // Convencional: el cliente paga el precio de SOFEIN (coste + margen)
-          c.sum.presupuesto = formatEuro(ofConv ? ofConv.precio : q.precioTotal);
+          c.sum.presupuesto = formatEuro(getQuoteTotal(q));
+          c.sum.servicios = (q.servicios || []).map(x => ({ ...x, cobra: q.nombre }));
           if (q.fechaEntregaIso) {
             c.sum.fechaEntregaIso = q.fechaEntregaIso;
             c.sum.fechaEntrega = formatIsoDateEs(q.fechaEntregaIso);
@@ -13615,7 +14524,6 @@
       const expSums = SUMINISTROS.filter(s => s.expId === c.exp.id);
       c.exp.faseActual = Math.max(c.exp.faseActual ?? 0, ...expSums.map(s => s.faseActual ?? 0));
       if (expSums.length <= 1) c.exp.proveedor = m.proveedorAdjudicado;
-      if (expSums.length <= 1 && isConvencional(c.exp) && c.sum) c.exp.presupuestoTotal = c.sum.presupuesto;
       activeDossierPhase = CONTRACT_PHASE;
 
       if (/iberrail/i.test(m.proveedorAdjudicado || "")) {
@@ -13623,18 +14531,18 @@
           exp: c.exp, sumId: c.sum?.id || null, roles: ["proveedor"],
           categoria: "Adjudicación",
           titulo: `Tu oferta para ${c.sumLabel} ha sido adjudicada`,
-          descripcion: isConvencional(c.exp) ? "SOFEIN prepara el contrato de fabricación; te llegará para firmarlo." : "SOFEIN prepara el contrato; te llegará para firmarlo.",
+          descripcion: "SOFEIN prepara el contrato; te llegará para firmarlo.",
           accion: "Ver cotizaciones", ruta: "cotizaciones"
         });
       }
       pushAutoNotice({
         exp: c.exp, sumId: c.sum?.id || null, roles: ["cliente"],
         categoria: "Adjudicación", tagClass: "complete",
-        titulo: isConvencional(c.exp) ? `SOFEIN confirma tu aceptación de la oferta de ${c.sumLabel}` : `SOFEIN ha validado la adjudicación de ${c.sumLabel} a ${m.proveedorAdjudicado}`,
-        descripcion: isConvencional(c.exp) ? "El suministro pasa a la fase Contrato: te llegará el contrato comercial para firmarlo." : "El suministro pasa a la fase Contrato.",
+        titulo: `SOFEIN ha validado la adjudicación de ${c.sumLabel} a ${m.proveedorAdjudicado}`,
+        descripcion: "El suministro pasa a la fase Contrato.",
         accion: "Ver estudio", tab: "deliverables"
       });
-      selLog(c, `SOFEIN valida la adjudicación de ${c.sumLabel} a ${m.proveedorAdjudicado}`, q ? `${formatEuro(q.precioTotal)} · entrega ${formatIsoDateEs(q.fechaEntregaIso)}` : "");
+      selLog(c, `SOFEIN valida la adjudicación de ${c.sumLabel} a ${m.proveedorAdjudicado}`, q ? `${formatEuro(getQuoteTotal(q))} · entrega ${formatIsoDateEs(q.fechaEntregaIso)}` : "");
       showToast(`✓ Adjudicación validada. ${c.sumLabel} pasa a la fase Contrato.`);
       location.hash = `#admin/estudios/${c.exp.id}?sumId=${c.sum ? c.sum.id : ""}`;
     });
@@ -13790,7 +14698,7 @@
             suministro: currentSum && expSuministros.length > 1 ? currentSum.id : "Expediente",
             titulo: leavesStudy
               ? `Contrato firmado · ${currentSum ? currentSum.id : exp.id} pasa del Estudio al Expediente`
-              : `Fase ${PHASES[currentIdx].num} (${PHASES[currentIdx].name}) completada · Avance a ${PHASES[nextIdx].name}`,
+              : `Fase ${PHASES[currentIdx].num} (${phaseNameFor(exp, currentIdx)}) completada · Avance a ${phaseNameFor(exp, nextIdx)}`,
             detalle: "Hitos de la fase validados por SOFEIN Admin.",
             fase: currentIdx
           });
@@ -13799,8 +14707,8 @@
             categoria: "Avance de Fase", tagClass: "complete",
             titulo: leavesStudy
               ? `${currentSum ? currentSum.id : exp.id} pasa a Expedientes: ${PHASES[nextIdx].name}`
-              : `${currentSum ? currentSum.id : exp.id} pasa a la fase ${PHASES[nextIdx].num}. ${PHASES[nextIdx].name}`,
-            descripcion: `SOFEIN ha completado la fase ${PHASES[currentIdx].num} (${PHASES[currentIdx].name}).`,
+              : `${currentSum ? currentSum.id : exp.id} pasa a la fase ${PHASES[nextIdx].num}. ${phaseNameFor(exp, nextIdx)}`,
+            descripcion: `SOFEIN ha completado la fase ${PHASES[currentIdx].num} (${phaseNameFor(exp, currentIdx)}).`,
             accion: leavesStudy ? "Ver expediente" : (phasePageOf(nextIdx) === "estudio" ? "Ver estudio" : "Ver expediente"), tab: "deliverables"
           });
           if (leavesStudy) {
@@ -13816,7 +14724,7 @@
             renderApp();
             return;
           }
-          showToast(`✓ Fase ${PHASES[currentIdx].num} completada. Avanzado a ${PHASES[nextIdx].num}. ${PHASES[nextIdx].name}`);
+          showToast(`✓ Fase ${PHASES[currentIdx].num} completada. Avanzado a ${PHASES[nextIdx].num}. ${phaseNameFor(exp, nextIdx)}`);
           renderApp();
         } else {
           // Si está en la última fase (Finalización), marca finalizado
@@ -13862,11 +14770,11 @@
         addExpedienteCambioLog(exp, {
           tipo: "Reapertura de fase",
           suministro: isMultiSum ? currentSum.id : "Expediente",
-          titulo: `Fase ${PHASES[reopenIdx].num} (${PHASES[reopenIdx].name}) reabierta`,
+          titulo: `Fase ${PHASES[reopenIdx].num} (${phaseNameFor(exp, reopenIdx)}) reabierta`,
           detalle: "Fase reabierta por SOFEIN Admin.",
           fase: reopenIdx
         });
-        showToast(`✓ Fase ${PHASES[reopenIdx].num} (${PHASES[reopenIdx].name}) reabierta.`);
+        showToast(`✓ Fase ${PHASES[reopenIdx].num} (${phaseNameFor(exp, reopenIdx)}) reabierta.`);
         renderApp();
       });
     });
@@ -14062,6 +14970,7 @@
     const modalWrap = document.getElementById("modalContainer");
     if (!exp || !modalWrap) return;
 
+    const nuevosCatalogo = SUMINISTROS.filter(s => s.expId === exp.id && s.nuevoEnCatalogo);
     const allDocs = getExpCreationDocs(exp);
     const uniqueDocs = [];
     const seen = new Set();
@@ -14082,10 +14991,21 @@
           </div>
           <form id="modalValidateExpForm">
             <div class="procurement-modal-body" style="gap:14px">
-              ${exp.notas ? `
+              ${exp.solicitante ? `
+                <div class="dossier-exp-notes" style="margin:0">
+                  <span class="exp-v2-label">${icon("users", 12)} Solicitado por</span>
+                  <p>${escHTML(solicitanteTexto(exp.solicitante))} (${escHTML(exp.cliente)})</p>
+                </div>` : ""}
+              ${getExpNotas(exp).map(n => `
                 <div class="dossier-exp-notes" style="margin:0">
                   <span class="exp-v2-label">${icon("edit", 12)} Notas del cliente</span>
-                  <p>${escHTML(exp.notas)}</p>
+                  <p>${escHTML(n.texto)}</p>
+                </div>
+              `).join("")}
+              ${nuevosCatalogo.length ? `
+                <div class="dossier-exp-notes" style="margin:0">
+                  <span class="exp-v2-label">${icon("box", 12)} Nuevo en el catálogo</span>
+                  <p>Al validar se añadirá al catálogo de Productos: ${nuevosCatalogo.map(x => escHTML(productoLabel(x))).join(", ")}.</p>
                 </div>
               ` : ""}
               <div style="display:grid;gap:8px">
@@ -14107,7 +15027,7 @@
             </div>
             <div class="procurement-modal-footer">
               <button class="admin-quiet-button" type="button" id="cancelValidateExpModalBtn">Cancelar</button>
-              <button class="admin-primary-button" type="submit">${icon("check", 14)} Validar y Activar Expediente</button>
+              <button class="admin-primary-button" type="submit">${icon("check", 14)} Validar y activar estudio</button>
             </div>
           </form>
         </div>
@@ -14136,6 +15056,10 @@
         d.state = "complete";
       });
 
+      nuevosCatalogo.forEach(s => {
+        addProductoToCatalog(s.tipo, s.subtipo, s.detalle);
+        s.nuevoEnCatalogo = false;
+      });
       exp.estado = "review";
       exp.faseActual = 1;
       exp.desviacionDias = "0 días (En plazo)";
@@ -14157,6 +15081,17 @@
       renderApp();
     });
   }
+
+  // Campo «Fase» de los modales de documentos. En el Estudio la documentación es un único apartado: no se pregunta
+  const isStudyPhase = idx => phasePageOf(idx) === "estudio";
+  const renderDocPhaseField = idx => (isStudyPhase(idx) ? `<input type="hidden" name="phaseIdx" value="${idx}">` : `
+    <label style="display:grid;gap:6px;font-size:0.75rem;font-weight:600;color:var(--entity-muted)">
+      Fase
+      <select name="phaseIdx" style="height:38px;padding:0 10px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem;width:100%;box-sizing:border-box;min-width:0">
+        ${PAGE_PHASES.expediente.map(i => `<option value="${i}" ${i === idx ? "selected" : ""}>${PHASES[i].num}. ${PHASES[i].name}</option>`).join("")}
+      </select>
+    </label>`);
+  const docPlaceText = (exp, idx) => (isStudyPhase(idx) ? "la documentación del estudio" : `la fase ${PHASES[idx].num}. ${phaseNameFor(exp, idx)}`);
 
   function openAddDeliverableModal(expId) {
     const exp = getActiveExpediente(expId);
@@ -14182,17 +15117,12 @@
                 Nombre del Documento Requerido
                 <input name="name" required placeholder="Ej: Certificado de Ultrasonidos y Colada EN 10204 3.1" style="height:38px;padding:0 10px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem;width:100%;box-sizing:border-box;min-width:0" />
               </label>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-                <label style="display:grid;gap:6px;font-size:0.75rem;font-weight:600;color:var(--entity-muted)">
-                  Fase
-                  <select name="phaseIdx" style="height:38px;padding:0 10px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem;width:100%;box-sizing:border-box;min-width:0">
-                    ${PHASES.map((p, idx) => `<option value="${idx}" ${idx === activeDossierPhase ? "selected" : ""}>${p.num}. ${p.name}</option>`).join("")}
-                  </select>
-                </label>
+              <div style="display:grid;grid-template-columns:${isStudyPhase(activeDossierPhase) ? "1fr" : "1fr 1fr"};gap:12px">
+                ${renderDocPhaseField(activeDossierPhase)}
                 <label style="display:grid;gap:6px;font-size:0.75rem;font-weight:600;color:var(--entity-muted)">
                   Requerido a
                   <select name="owner" style="height:38px;padding:0 10px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem;width:100%;box-sizing:border-box;min-width:0">
-                    <option value="Proveedor">Proveedor${reqProveedorName ? ` · ${reqProveedorName}` : ""}</option>
+                    ${isConvencional(exp) && activeDossierPhase < CONTRACT_PHASE ? "" : `<option value="Proveedor">Proveedor${reqProveedorName ? ` · ${reqProveedorName}` : ""}</option>`}
                     <option value="Cliente">Cliente · ${exp.cliente}</option>
                   </select>
                 </label>
@@ -14249,13 +15179,13 @@
           exp, sumId: reqSum?.id || null, roles: [reqRole],
           categoria: "Requerimiento Documental",
           titulo: `SOFEIN te requiere «${docName}»`,
-          descripcion: `Sube el documento en la fase ${PHASES[targetPhase].num}. ${PHASES[targetPhase].name}.${notes ? ` Indicaciones: ${notes}` : ""}`,
+          descripcion: `Sube el documento en ${docPlaceText(exp, targetPhase)}.${notes ? ` Indicaciones: ${notes}` : ""}`,
           accion: "Subir documento", tab: "deliverables"
         });
       }
       activeDossierPhase = targetPhase;
       close();
-      showToast(`✓ Documento "${docName}" requerido en ${PHASES[targetPhase].name}`);
+      showToast(`✓ Documento "${docName}" requerido en ${docPlaceText(exp, targetPhase)}`);
       renderApp();
     });
   }
@@ -14311,12 +15241,7 @@
                 Nombre del documento
                 <input name="name" required value="${escHTML(del.name)}" style="height:38px;padding:0 10px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem;width:100%;box-sizing:border-box;min-width:0" />
               </label>
-              <label style="display:grid;gap:6px;font-size:0.75rem;font-weight:600;color:var(--entity-muted)">
-                Fase
-                <select name="phaseIdx" style="height:38px;padding:0 10px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem;width:100%;box-sizing:border-box;min-width:0">
-                  ${PHASES.map((p, idx) => `<option value="${idx}" ${idx === phaseIdx ? "selected" : ""}>${p.num}. ${p.name}</option>`).join("")}
-                </select>
-              </label>
+              ${renderDocPhaseField(phaseIdx)}
               ${renderVisibilityCheckboxesHTML(del.visibleTo || ["admin", "cliente", "proveedor"])}
             </div>
             <div class="procurement-modal-footer">
@@ -14417,13 +15342,8 @@
                 Nombre del Documento
                 <input name="name" required placeholder="Ej: Informe Complementario de Trazabilidad de Lote" style="height:38px;padding:0 10px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem;width:100%;box-sizing:border-box;min-width:0" />
               </label>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-                <label style="display:grid;gap:6px;font-size:0.75rem;font-weight:600;color:var(--entity-muted)">
-                  Fase
-                  <select name="phaseIdx" style="height:38px;padding:0 10px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem;width:100%;box-sizing:border-box;min-width:0">
-                    ${PHASES.map((p, idx) => `<option value="${idx}" ${idx === activeDossierPhase ? "selected" : ""}>${p.num}. ${p.name}</option>`).join("")}
-                  </select>
-                </label>
+              <div style="display:grid;grid-template-columns:${isStudyPhase(activeDossierPhase) ? "1fr" : "1fr 1fr"};gap:12px">
+                ${renderDocPhaseField(activeDossierPhase)}
                 <label style="display:grid;gap:6px;font-size:0.75rem;font-weight:600;color:var(--entity-muted)">
                   Archivo
                   <input name="file" type="file" required accept=".pdf,.dwg,.xlsx,.docx,.jpg,.png" style="padding:7px 10px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.8rem;width:100%;box-sizing:border-box;min-width:0" />
@@ -14476,7 +15396,7 @@
 
       activeDossierPhase = targetPhase;
       close();
-      showToast(`✓ Documento "${newDoc.file}" subido en ${PHASES[targetPhase].name}`);
+      showToast(`✓ Documento "${newDoc.file}" subido en ${docPlaceText(exp, targetPhase)}`);
       renderApp();
     });
   }
@@ -14976,7 +15896,7 @@
                 <span>Detalle <small class="create-exp-visibility">${icon("lock", 11)} Solo SOFEIN</small></span>
                 <textarea name="detalle" rows="3" placeholder="Notas internas de seguimiento…" style="padding:9px 11px;border-radius:6px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.82rem;line-height:1.45"></textarea>
               </label>
-              ${renderCreateAttachHTML("anotacion", false, Infinity)}
+              ${renderCreateAttachHTML("anotacion", false)}
             </div>
             <div class="procurement-modal-footer">
               <button class="admin-quiet-button" type="button" id="cancelAddCambioLogBtn">Cancelar</button>
@@ -15253,7 +16173,7 @@
                 ${changeRow("unidades", "Nueva cantidad de unidades", "text", prev0.unidades, reg?.nuevasUnidades, "Ej: 15.000")}
                 ${changeRow("presupuesto", "Nuevo presupuesto", "text", prev0.presupuesto, reg?.nuevoPresupuesto, "Ej: 295.000 €")}
               </div>
-              ${renderCreateAttachHTML("registro", true, Infinity)}
+              ${renderCreateAttachHTML("registro", true)}
             </div>
             <div class="procurement-modal-footer">
               <button class="admin-quiet-button" type="button" id="cancelRegModalBtn">Cancelar</button>
@@ -15774,6 +16694,311 @@
     `;
   }
 
+  /* ---------- Altas, cambios de nombre y bajas en Clientes, Proveedores, catálogos y Suministros ---------- */
+  const maxIdNum = list => list.reduce((m, x) => Math.max(m, parseInt(String(x.id).split("-")[1], 10) || 0), 0);
+  const nextDirId = (list, prefix) => `${prefix}-${String(maxIdNum(list) + 1).padStart(2, "0")}`;
+
+  // El nombre va copiado en estudios, expedientes y suministros: al cambiarlo se actualiza también ahí
+  function renameEntityInRecords(kind, antes, ahora) {
+    if (!antes || antes === ahora) return;
+    [...EXPEDIENTES, ...SUMINISTROS].forEach(r => { if (r[kind] === antes) r[kind] = ahora; });
+    if (kind !== "proveedor") return;
+    EXPEDIENTES.forEach(e => (e.servicios || []).forEach(x => { if (x.cobra === antes) x.cobra = ahora; }));
+    EXPEDIENTES.forEach(e => (e.ofertaSofein?.versiones || []).forEach(v => v.lineas.forEach(l => { if (l.proveedorNombre === antes) l.proveedorNombre = ahora; })));
+    SUMINISTROS.forEach(s => {
+      const m = s.matching;
+      if (!m) return;
+      if (m.proveedorAdjudicado === antes) m.proveedorAdjudicado = ahora;
+      if (m.ofertaSofein && m.ofertaSofein.proveedorNombre === antes) m.ofertaSofein.proveedorNombre = ahora;
+      Object.values(m.cotizaciones || {}).forEach(q => { if (q.nombre === antes) q.nombre = ahora; });
+      (s.servicios || []).forEach(x => { if (x.cobra === antes) x.cobra = ahora; });
+    });
+  }
+
+  // Estudios y expedientes que usan una ficha: mientras haya alguno, no se puede eliminar
+  function getRecordUses(kind, item) {
+    const uses = new Map();
+    const add = (s, exp) => {
+      if (!exp) { uses.set(s.id, { label: `${s.id} · ${s.tipo}`, sub: "Suministro sin estudio", go: "#admin/suministros" }); return; }
+      const enExp = s ? sumPageOf(s, exp) === "expediente" : phasePageOf(exp.faseActual ?? 0) === "expediente";
+      uses.set(exp.id + enExp, { label: exp.id, sub: `${enExp ? "Expediente" : "Estudio"} · ${exp.tituloGenerico || exp.producto || ""}`, go: `#admin/${enExp ? "expedientes" : "estudios"}/${exp.id}` });
+    };
+    const expOf = s => EXPEDIENTES.find(e => e.id === s.expId) || null;
+    if (kind === "cliente") EXPEDIENTES.filter(e => e.cliente && sameEntity(e.cliente, item.nombre)).forEach(e => add(SUMINISTROS.find(s => s.expId === e.id), e));
+    else if (kind === "suministro") { const e = expOf(item); if (e) add(item, e); }
+    else SUMINISTROS.forEach(s => {
+      const exp = expOf(s);
+      const m = exp ? ensureSuministroMatching(exp, s) : null;
+      const usa = kind === "proveedor" ? (s.proveedor && s.proveedor !== "Por determinar" && sameEntity(s.proveedor, item.nombre)) || !!(m && m.cotizaciones[item.id])
+        : kind === "productos" ? sameText(s.tipo, prodTipo(item)) && (!prodSubtipo(item) || sameText(s.subtipo, prodSubtipo(item)) || (!s.subtipo && String(s.descripcion || "").toLowerCase().includes(prodSubtipo(item).toLowerCase())))
+        : !!m && ((m.requisitosExigidosCliente || []).includes(item.nombre) || Object.values(m.cotizaciones).some(q => (q.conformidades || []).includes(item.nombre)));
+      if (usa) add(s, exp);
+    });
+    return [...uses.values()];
+  }
+
+  // Pide confirmación o, si la ficha está en uso, explica por qué no se puede eliminar y enlaza dónde se usa
+  function openDeleteRecordModal(kind, item, { nombre, extra = "", onDelete }) {
+    const modalWrap = document.getElementById("modalContainer");
+    if (!modalWrap) return;
+    const uses = getRecordUses(kind, item);
+    const blocked = uses.length > 0;
+    modalWrap.innerHTML = `
+      <div class="procurement-modal-backdrop" id="deleteRecordBackdrop">
+        <div class="procurement-modal" style="width:min(500px,100%)" role="dialog" aria-modal="true" aria-labelledby="deleteRecordTitle">
+          <div class="procurement-modal-head">
+            <div><h3 id="deleteRecordTitle">${blocked ? "No se puede eliminar" : "Eliminar"} «${escHTML(nombre)}»</h3></div>
+            <button type="button" data-delete-close aria-label="Cerrar">×</button>
+          </div>
+          <div class="procurement-modal-body" style="gap:12px">
+            ${blocked ? `
+              <p class="delete-record-text">Está en ${uses.length === 1 ? "este registro" : `estos ${uses.length} registros`}. Solo se pueden eliminar fichas sin estudios ni expedientes.</p>
+              <ul class="delete-record-uses">
+                ${uses.slice(0, 6).map(u => `<li><a href="${u.go}" data-delete-close><strong>${escHTML(u.label)}</strong><span>${escHTML(u.sub)}</span></a></li>`).join("")}
+                ${uses.length > 6 ? `<li class="is-more">y ${uses.length - 6} más</li>` : ""}
+              </ul>` : `<p class="delete-record-text">No tiene estudios ni expedientes. ${extra}Esta acción no se puede deshacer.</p>`}
+          </div>
+          <div class="procurement-modal-footer">
+            ${blocked ? `<button class="admin-primary-button" type="button" data-delete-close>Entendido</button>` : `
+              <button class="admin-quiet-button" type="button" data-delete-close>Cancelar</button>
+              <button class="admin-primary-button is-danger" type="button" id="confirmDeleteRecordBtn">${icon("x", 14)} Eliminar</button>`}
+          </div>
+        </div>
+      </div>`;
+    const close = () => { modalWrap.innerHTML = ""; };
+    modalWrap.querySelectorAll("[data-delete-close]").forEach(b => b.addEventListener("click", close));
+    document.getElementById("deleteRecordBackdrop")?.addEventListener("click", e => { if (e.target.id === "deleteRecordBackdrop") close(); });
+    document.getElementById("confirmDeleteRecordBtn")?.addEventListener("click", () => {
+      close();
+      onDelete();
+      showToast(`✓ «${nombre}» eliminado`);
+      renderApp();
+    });
+    modalWrap.querySelector(".procurement-modal-footer button")?.focus();
+  }
+
+  function deleteDirEntity(kind, id) {
+    const list = kind === "proveedor" ? DIRECTORIO_PROVEEDORES : DIRECTORIO_CLIENTES;
+    const item = list.find(x => x.id === id);
+    if (!item || activeRole !== "admin") return;
+    openDeleteRecordModal(kind, item, {
+      nombre: item.nombre,
+      onDelete: () => {
+        list.splice(list.indexOf(item), 1);
+        if (kind !== "proveedor") return;
+        // Sale también de las preselecciones en las que aún no se le había pedido oferta
+        SUMINISTROS.forEach(({ matching: m }) => {
+          if (!m) return;
+          ["proveedoresRecomendados", "proveedoresPreseleccionadosPorAdmin", "proveedoresSeleccionadosPorCliente", "solicitudSofein"].forEach(k => {
+            if (Array.isArray(m[k])) m[k] = m[k].filter(x => x !== id);
+          });
+        });
+      }
+    });
+  }
+
+  // Con ofertas pedidas o contrato, los datos del suministro ya son un compromiso: solo se tocan las notas internas
+  const isSumDatosFijos = (exp, sum) => !!exp && ((sum.faseActual ?? 0) > 1 || ((sum.faseActual ?? 0) === 1 && Object.keys(ensureSuministroMatching(exp, sum).cotizaciones).length > 0));
+  // Estudios en los que todavía cabe otro suministro
+  const getEstudiosAbiertos = () => EXPEDIENTES.filter(e => !e.cerrado && e.origen !== "directo" && (e.faseActual ?? 0) <= 1 && !(isConvencional(e) && e.ofertaSofein));
+
+  // Alta y edición de un suministro desde la página Suministros (solo SOFEIN)
+  function openSuministroModal(sum = null) {
+    const modalWrap = document.getElementById("modalContainer");
+    if (!modalWrap || activeRole !== "admin") return;
+    const exp = sum ? EXPEDIENTES.find(e => e.id === sum.expId) || null : null;
+    const fijo = sum ? isSumDatosFijos(exp, sum) : false;
+    const tipos = uniqueTexts(getActiveProductos().map(prodTipo));
+    const tipo = sum ? sum.tipo : (tipos.find(t => !sameText(t, "Otros")) || "Otros");
+    const dis = fijo ? "disabled" : "";
+    const unidad = getUnidadInfo(tipo);
+    modalWrap.innerHTML = `
+      <div class="procurement-modal-backdrop" id="sumModalBackdrop">
+        <div class="procurement-modal" style="width:min(680px,100%)" role="dialog" aria-modal="true" aria-labelledby="sumModalTitle">
+          <div class="procurement-modal-head">
+            <div><h3 id="sumModalTitle">${sum ? `Editar ${sum.id}` : "Nuevo suministro"}</h3></div>
+            <button type="button" data-sum-close aria-label="Cerrar">×</button>
+          </div>
+          <form id="sumModalForm">
+            <div class="procurement-modal-body sum-modal-body">
+              ${fijo ? `<p class="sum-modal-aviso">${icon("lock", 13)} Este suministro ya tiene ofertas pedidas o contrato, así que aquí solo puedes cambiar las notas internas.</p>` : ""}
+              <div class="suministro-item sum-modal-item">
+                <div class="create-exp-grid-3 is-even">
+                  <label class="create-exp-label">Tipo de suministro
+                    <select name="tipo" class="create-exp-select" data-sum-tipo ${dis}>${renderProductoOptions()}${tipos.some(t => sameText(t, tipo)) ? "" : optionHTML(tipo)}</select>
+                  </label>
+                  <div class="create-exp-field">
+                    <label class="create-exp-label">Subtipo<select class="create-exp-select" data-sum-subtipo ${dis}></select></label>
+                    <small class="create-especial-hint" hidden>Descríbelo en las especificaciones.</small>
+                    ${renderNuevoValorHTML("subtipo", "Nombre del nuevo subtipo")}
+                  </div>
+                  <div class="create-exp-field">
+                    <label class="create-exp-label">Detalle<select class="create-exp-select" data-sum-detalle ${dis}></select></label>
+                    ${renderNuevoValorHTML("detalle", "Nombre del nuevo detalle")}
+                  </div>
+                </div>
+                <div class="create-exp-grid-3 is-even">
+                  <label class="create-exp-label"><span data-unidad-label>${unidad.label}</span>
+                    <input name="suministro_unidades" class="create-exp-input" required value="${escHTML(sum?.unidades || "")}" placeholder="Ej: ${unidad.ejemplo}" data-unidad-tipo="${escHTML(tipo)}" ${dis} />
+                  </label>
+                  <label class="create-exp-label">Fecha solicitada
+                    <input name="fecha" type="date" class="create-exp-input" value="${sum ? sum.fechaEntregaIso || "" : getDefaultFechaSolicitada()}" ${dis} />
+                  </label>
+                  <label class="create-exp-label">Estudio
+                    ${exp ? `<input class="create-exp-input" value="${exp.id}" disabled />` : `
+                    <select name="expId" class="create-exp-select">
+                      <option value="">Sin estudio todavía</option>
+                      ${getEstudiosAbiertos().map(e => `<option value="${e.id}">${e.id} · ${escHTML(e.tituloGenerico || e.producto || "")}</option>`).join("")}
+                    </select>`}
+                  </label>
+                </div>
+                <label class="create-exp-label"><span>Especificaciones ${renderVisibilityHint("SOFEIN, el cliente y los proveedores a los que se pida oferta")}</span>
+                  <textarea name="especificaciones" class="create-exp-input create-exp-textarea" rows="3" data-spec-suggest ${dis}>${escHTML(sum ? sum.especificaciones || sum.descripcion || "" : "")}</textarea>
+                </label>
+                <label class="create-exp-label"><span>Notas internas ${SOLO_SOFEIN_TAG}</span>
+                  <textarea name="notasInternas" class="create-exp-input create-exp-textarea is-short" rows="2">${escHTML(sum?.notasInternas || "")}</textarea>
+                </label>
+              </div>
+            </div>
+            <div class="procurement-modal-footer">
+              <button class="admin-quiet-button" type="button" data-sum-close>Cancelar</button>
+              <button class="admin-primary-button" type="submit">${icon("check", 14)} ${sum ? "Guardar cambios" : "Crear suministro"}</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+
+    const row = modalWrap.querySelector(".sum-modal-item");
+    const form = document.getElementById("sumModalForm");
+    const tipoSel = row.querySelector("[data-sum-tipo]");
+    tipoSel.value = Array.from(tipoSel.options).find(o => sameText(o.value, tipo))?.value || tipo;
+    refreshRowProducto(row, { subtipo: sum?.subtipo || "", detalle: sum?.detalle || "" });
+    if (fijo) row.querySelector("[data-sum-detalle]").disabled = true;
+    const close = () => { modalWrap.innerHTML = ""; };
+    modalWrap.querySelectorAll("[data-sum-close]").forEach(b => b.addEventListener("click", close));
+    row.addEventListener("change", e => {
+      if (e.target.matches("[data-sum-tipo]")) refreshRowProducto(row);
+      else if (e.target.matches("[data-sum-subtipo]")) refreshRowProducto(row, { subtipo: e.target.value });
+      else if (e.target.matches("[data-sum-detalle]")) refreshRowProducto(row, { subtipo: row.querySelector("[data-sum-subtipo]").value, detalle: e.target.value });
+      else if (e.target.name === "suministro_unidades") e.target.value = cantidadTexto(e.target.value, tipoSel.value);
+    });
+    const addNuevo = kind => {
+      const p = readRowProducto(row);
+      if (!p[kind]) return;
+      addProductoToCatalog(p.tipo, p.subtipo, p.detalle);
+      refreshRowProducto(row, p);
+    };
+    row.addEventListener("click", e => {
+      const kind = e.target.closest(".create-nuevo")?.dataset.nuevo;
+      if (e.target.closest("[data-nuevo-add]")) addNuevo(kind);
+      else if (e.target.closest("[data-nuevo-cancel]")) refreshRowProducto(row, kind === "detalle" ? { subtipo: readRowProducto(row).subtipo } : {});
+    });
+    row.addEventListener("keydown", e => {
+      const box = e.target.closest(".create-nuevo");
+      if (e.key !== "Enter" || !box || e.target.tagName !== "INPUT") return;
+      e.preventDefault();
+      addNuevo(box.dataset.nuevo);
+    });
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      const notas = form.elements.notasInternas.value.trim();
+      if (fijo) {
+        sum.notasInternas = notas;
+      } else {
+        const p = readRowProducto(row);
+        if (row.querySelector(".create-nuevo:not([hidden])")) addProductoToCatalog(p.tipo, p.subtipo, p.detalle);
+        const espec = form.elements.especificaciones.value.trim();
+        const unidades = cantidadTexto(form.elements.suministro_unidades.value, p.tipo);
+        const iso = form.elements.fecha.value;
+        const tipoAntes = sum ? sum.tipo : p.tipo;
+        const target = sum || createSuministroSuelto();
+        Object.assign(target, p, {
+          especificaciones: espec,
+          descripcion: uniqueTexts([p.subtipo, p.detalle, espec]).join(" · "),
+          unidades, unidadesNum: parseCantidad(unidades) || 1, notasInternas: notas,
+          fechaEntregaIso: iso, fechaEntrega: iso ? formatIsoDateEs(iso) : "Sin fecha"
+        });
+        if (!sameText(tipoAntes, p.tipo)) delete target.matching; // otro producto, otros proveedores
+        const destino = EXPEDIENTES.find(x => x.id === form.elements.expId?.value);
+        if (destino) addSuministroToEstudio(target, destino);
+        else if (exp) addExpedienteCambioLog(exp, { tipo: "Alcance", suministro: target.id, fase: 0, titulo: `SOFEIN actualiza los datos de ${target.id}`, detalle: `${productoLabel(target)} · ${unidades}` });
+        sum = sum || target;
+      }
+      close();
+      showToast(`✓ ${sum.id} guardado`);
+      renderApp();
+    });
+  }
+
+  function createSuministroSuelto() {
+    const n = String(maxIdNum(SUMINISTROS) + 1).padStart(2, "0");
+    const s = { id: `SUM-${n}`, num: n, subtipo: "", detalle: "", presupuesto: null, adjunto: null, expId: "", proveedor: "Por determinar", cliente: "", destino: "", ano: new Date().getFullYear(), faseActual: 0, faseNombre: "", accionesPendientes: 0, estado: "activo" };
+    SUMINISTROS.unshift(s);
+    return s;
+  }
+
+  // Al entrar en un estudio, el suministro toma su cliente, su destino y su fase
+  function addSuministroToEstudio(sum, exp) {
+    const otros = SUMINISTROS.filter(s => s.expId === exp.id && s !== sum);
+    // Con un solo suministro la documentación era la del estudio: pasa a ser también la de ese suministro
+    if (otros.length === 1 && !otros[0].deliverables) otros[0].deliverables = exp.deliverables;
+    const fase = exp.estado === "pending_validation" ? 0 : 1;
+    Object.assign(sum, { expId: exp.id, cliente: exp.cliente, destino: exp.destinatarioFinal, faseActual: fase, faseNombre: `${PHASES[fase].num}. ${PHASES[fase].name}` });
+    if (otros.length) sum.deliverables = { 0: (exp.deliverables[0] || []).filter(d => d.scope === "General").map(d => ({ ...d })), 1: [], 2: [], 3: [], 4: [] };
+    exp.numSuministros = otros.length + 1;
+    addExpedienteCambioLog(exp, { tipo: "Alcance", suministro: sum.id, fase: 0, titulo: `SOFEIN añade ${sum.id} al estudio`, detalle: `${productoLabel(sum)} · ${sum.unidades}` });
+    pushAutoNotice({ exp, sumId: sum.id, roles: ["cliente"], categoria: "Alcance", titulo: `SOFEIN ha añadido ${sum.id} (${sum.tipo}) a tu estudio`, descripcion: `${sum.unidades}${sum.descripcion ? ` · ${sum.descripcion}` : ""}`, accion: "Ver estudio" });
+  }
+
+  function deleteSuministro(id) {
+    const sum = SUMINISTROS.find(s => s.id === id);
+    if (!sum || activeRole !== "admin") return;
+    openDeleteRecordModal("suministro", sum, { nombre: `${sum.id} · ${sum.tipo}`, onDelete: () => SUMINISTROS.splice(SUMINISTROS.indexOf(sum), 1) });
+  }
+
+  /* ---------- Especificaciones ya usadas: se proponen al escribir ---------- */
+  function getSpecSuggestions(area) {
+    const row = area.closest(".suministro-item");
+    if (!row) return [];
+    const { tipo, subtipo } = readRowProducto(row);
+    const words = area.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const propias = activeRole === "cliente" ? getSuministrosForRole("cliente") : SUMINISTROS;
+    const mismas = propias.filter(s => sameText(s.tipo, tipo));
+    const orden = [...mismas.filter(s => subtipo && sameText(s.subtipo, subtipo)), ...mismas];
+    return uniqueTexts(orden.map(s => (s.especificaciones || s.descripcion || "").trim()))
+      .filter(t => !sameText(t, area.value) && words.every(w => t.toLowerCase().includes(w))).slice(0, 4);
+  }
+  function showSpecSuggestions(area) {
+    document.querySelectorAll(".spec-suggest").forEach(x => x.remove());
+    const list = getSpecSuggestions(area);
+    if (!list.length) return;
+    const box = document.createElement("div");
+    box.className = "spec-suggest";
+    box.innerHTML = `<small>Especificaciones ya usadas</small>${list.map(t => `<button type="button" data-spec="${escHTML(t)}">${escHTML(t)}</button>`).join("")}`;
+    box.addEventListener("mousedown", e => e.preventDefault()); // el clic no debe quitar el foco antes de elegir
+    box.addEventListener("click", e => {
+      e.preventDefault();
+      const b = e.target.closest("[data-spec]");
+      if (!b) return;
+      area.value = b.dataset.spec;
+      area.focus();
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      box.remove();
+    });
+    area.after(box);
+  }
+  ["focusin", "input"].forEach(ev => document.addEventListener(ev, e => {
+    if (e.target.matches?.("[data-spec-suggest]")) showSpecSuggestions(e.target);
+  }));
+  document.addEventListener("focusout", e => {
+    if (!e.target.matches?.("[data-spec-suggest]")) return;
+    setTimeout(() => { if (!document.activeElement?.closest(".spec-suggest")) document.querySelectorAll(".spec-suggest").forEach(x => x.remove()); }, 0);
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || !document.querySelector(".spec-suggest")) return;
+    document.querySelectorAll(".spec-suggest").forEach(x => x.remove());
+  });
+
   function openAddOrEditEntityModal(entityToEdit = null, defaultType = "proveedor") {
     const modalWrap = document.getElementById("modalContainer");
     if (!modalWrap) return;
@@ -15793,7 +17018,7 @@
 
     // Suministros iniciales y condiciones por suministro
     const rawInitialSums = entityToEdit?.suministros || (entityToEdit?.materiales ? [entityToEdit.materiales] : []);
-    const initialSums = getGenericSuministrosList(rawInitialSums);
+    const initialSums = isEdit ? getGenericSuministrosList(rawInitialSums) : [];
     const selectedSuministrosSet = new Set(initialSums);
 
     // Mapa de condiciones por suministro
@@ -15802,7 +17027,8 @@
     GENERIC_SUMINISTROS.forEach(s => {
       suministrosCondMap[s] = {
         leadTime: existingCondMap[s]?.leadTime || (entityToEdit?.leadTimeMedio && initialSums.includes(s) ? entityToEdit.leadTimeMedio : ""),
-        condicionesPago: existingCondMap[s]?.condicionesPago || (entityToEdit?.condicionesPago && initialSums.includes(s) ? entityToEdit.condicionesPago : "")
+        condicionesPago: existingCondMap[s]?.condicionesPago || (entityToEdit?.condicionesPago && initialSums.includes(s) ? entityToEdit.condicionesPago : ""),
+        conformidades: [...(existingCondMap[s]?.conformidades || [])]
       };
     });
 
@@ -15912,7 +17138,7 @@
                 <div style="display:grid;gap:10px;margin-top:2px">
                   <div style="display:flex;align-items:center;justify-content:space-between">
                     <span style="font-size:0.75rem;font-weight:600;color:var(--entity-muted)">Condiciones por suministro</span>
-                    <small style="font-size:0.7rem;color:var(--entity-muted)">(Plazo medio y condiciones habituales específicas)</small>
+                    <small style="font-size:0.7rem;color:var(--entity-muted)">(Plazo, pago y cumplimientos propios de cada producto)</small>
                   </div>
                   <div id="suministrosCondBoxesWrap" style="display:grid;gap:10px"></div>
                 </div>
@@ -15937,6 +17163,12 @@
                 </div>
               </div>
 
+              ${activeRole === "admin" ? `
+              <label class="create-exp-label">
+                <span>Notas internas ${SOLO_SOFEIN_TAG}</span>
+                <textarea name="notasInternas" class="create-exp-input create-exp-textarea is-short" rows="3" maxlength="1000" placeholder="Ej: responde rápido, pero conviene confirmar el plazo por teléfono">${escHTML(entityToEdit?.notasInternas || "")}</textarea>
+                <small class="selector-note-hint">En los proveedores aparecen también al pedir cotizaciones, pasando el ratón por «Nota interna».</small>
+              </label>` : ""}
             </div>
             <div class="procurement-modal-footer" style="padding:16px 24px">
               <button class="admin-quiet-button" type="button" id="cancelAddEntityBtn">Cancelar</button>
@@ -15986,8 +17218,13 @@
 
     // Renderizar cajas de Condiciones por cada suministro
     const condBoxesWrap = document.getElementById("suministrosCondBoxesWrap");
+    // Los cumplimientos por producto se leen de su campo de etiquetas antes de repintar o guardar
+    const readCondConformidades = () => condBoxesWrap?.querySelectorAll("[data-cond-conf]").forEach(el => {
+      suministrosCondMap[el.dataset.condConf].conformidades = readTagInputValues(el.querySelector(".tag-input"));
+    });
     const renderCondBoxesUI = () => {
       if (!condBoxesWrap) return;
+      readCondConformidades();
       const sums = Array.from(selectedSuministrosSet);
       if (sums.length === 0) {
         condBoxesWrap.innerHTML = `
@@ -16013,6 +17250,10 @@
                 Condiciones de pago habituales
                 <input type="text" data-sum-cond-pago="${s}" value="${(cond.condicionesPago || '').replace(/"/g, '&quot;')}" placeholder="Ej: Confirming 60 días" style="height:34px;padding:0 8px;border-radius:5px;border:1px solid var(--entity-line);background:var(--entity-bg);color:var(--entity-text);font:inherit;font-size:0.78rem" />
               </label>
+            </div>
+            <div class="cond-conf" data-cond-conf="${s}">
+              <span>Cumplimientos solo para ${s}</span>
+              ${renderTagInputHTML({ key: `conf_${s}`, label: `Cumplimientos solo para ${s}`, placeholder: "Añadir cumplimiento", createLabel: "Añadir", suggest: () => getActiveConformidades().map(c => c.nombre) }, cond.conformidades || [])}
             </div>
           </div>
         `;
@@ -16164,6 +17405,7 @@
       const email = (form.get("email") || "").trim();
       const telefonos = form.getAll("telefono").map(t => String(t).trim()).filter(Boolean);
       const telefono = telefonos[0] || "";
+      const notasInternas = (form.get("notasInternas") || "").trim();
 
       if (tipo === "proveedor") {
         let suministros = Array.from(selectedSuministrosSet);
@@ -16172,6 +17414,7 @@
         if (!conformidades.length) conformidades = ["ISO 9001"];
 
         // Recoger condiciones por suministro
+        readCondConformidades();
         const finalCondMap = {};
         let firstLeadTime = "";
         let firstCondPago = "";
@@ -16187,7 +17430,9 @@
         if (isEdit && entityToEdit) {
           const prv = DIRECTORIO_PROVEEDORES.find(p => p.id === entityToEdit.id);
           if (prv) {
+            renameEntityInRecords("proveedor", prv.nombre, nombre);
             prv.nombre = nombre;
+            if (activeRole === "admin") prv.notasInternas = notasInternas;
             prv.cif = cif;
             prv.sede = sede;
             prv.email = email;
@@ -16203,8 +17448,9 @@
           }
         } else {
           const newPrv = {
-            id: `PRV-0${DIRECTORIO_PROVEEDORES.length + 1}`,
+            id: nextDirId(DIRECTORIO_PROVEEDORES, "PRV"),
             nombre,
+            notasInternas,
             cif,
             sede,
             suministros,
@@ -16230,7 +17476,9 @@
         if (isEdit && entityToEdit) {
           const cli = DIRECTORIO_CLIENTES.find(c => c.id === entityToEdit.id);
           if (cli) {
+            renameEntityInRecords("cliente", cli.nombre, nombre);
             cli.nombre = nombre;
+            if (activeRole === "admin") cli.notasInternas = notasInternas;
             cli.cif = cif;
             cli.sede = sede;
             cli.actividad = actividad;
@@ -16244,8 +17492,9 @@
           }
         } else {
           const newCli = {
-            id: `CLI-0${DIRECTORIO_CLIENTES.length + 1}`,
+            id: nextDirId(DIRECTORIO_CLIENTES, "CLI"),
             nombre,
+            notasInternas,
             cif,
             sede,
             actividad,
@@ -16374,6 +17623,16 @@
       return;
     }
 
+    // Altas, ediciones y bajas (van antes de data-go: los botones están dentro de filas que navegan)
+    const recordBtn = e.target.closest("[data-delete-dir],[data-sum-delete],[data-sum-edit],[data-sum-new]");
+    if (recordBtn) {
+      const d = recordBtn.dataset;
+      if (d.deleteDir) deleteDirEntity(d.deleteDir, d.id);
+      else if (d.sumDelete) deleteSuministro(d.sumDelete);
+      else openSuministroModal(SUMINISTROS.find(s => s.id === d.sumEdit) || null);
+      return;
+    }
+
     const go = e.target.closest("[data-go]");
     // En filas de Suministros, los enlaces internos (p. ej. el del expediente) siguen su propio href
     if (go && go.classList.contains("suministros-row") && e.target.closest("a[href]")) {
@@ -16435,12 +17694,11 @@
       if (idx === -1) return;
       const item = list[idx];
       const enUso = CATALOG_DEFS[kind].usage(item);
-      const aviso = enUso ? `\n\nLo usan ${enUso} proveedor(es); sus fichas lo conservarán como histórico.` : "";
-      if (!window.confirm(`¿Eliminar "${item.nombre}" del catálogo de ${CATALOG_DEFS[kind].title.toLowerCase()}?${aviso}`)) return;
-      list.splice(idx, 1);
-      saveCatalog(kind);
-      showToast(`"${item.nombre}" eliminado del catálogo`);
-      renderApp();
+      openDeleteRecordModal(kind, item, {
+        nombre: item.nombre,
+        extra: enUso ? `${enUso === 1 ? "Un proveedor lo tiene" : `${enUso} proveedores lo tienen`} en su ficha, que lo conservará. ` : "",
+        onDelete: () => { list.splice(list.indexOf(item), 1); saveCatalog(kind); }
+      });
       return;
     }
 
@@ -16688,6 +17946,49 @@
     }
   }, true);
 
+  /* Invitación a dejar sugerencias: una sola vez por navegador, tras un rato de uso real (acumulado entre
+     visitas). No se abre sobre un modal ni mientras se rellena un formulario. */
+  const USO_KEY = "sofein_uso_ms_v1";
+  const INVITA_KEY = "sofein_invita_sugerencias_v1";
+  const INVITA_TRAS_MS = 10 * 60 * 1000;
+  function startInvitacionSugerencias() {
+    const leer = k => { try { return localStorage.getItem(k); } catch (e) { return "1"; } }; // sin almacenamiento no se podría recordar: no se invita
+    const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } };
+    if (leer(INVITA_KEY)) return;
+    const PASO_MS = 15000;
+    let activo = true;
+    ["pointerdown", "keydown", "scroll"].forEach(ev => document.addEventListener(ev, () => { activo = true; }, { capture: true, passive: true }));
+    const timer = setInterval(() => {
+      if (document.hidden || !activo) return;
+      activo = false;
+      const uso = (Number(leer(USO_KEY)) || 0) + PASO_MS;
+      guardar(USO_KEY, String(uso));
+      if (uso < INVITA_TRAS_MS) return;
+      const ocupado = document.getElementById("modalContainer")?.childElementCount > 0
+        || document.activeElement?.matches?.("input, textarea, select")
+        || document.getElementById("createExpedienteFullForm") || document.getElementById("convOfferForm")
+        || activeSection === "sugerencias" || activeRole === "destinatario";
+      if (ocupado) return;
+      clearInterval(timer);
+      guardar(INVITA_KEY, "1");
+      showInvitacionSugerencias();
+    }, PASO_MS);
+  }
+  function showInvitacionSugerencias() {
+    const box = document.createElement("aside");
+    box.className = "sug-invite";
+    box.setAttribute("role", "status");
+    box.innerHTML = `
+      <div><strong>¿Qué mejorarías de la plataforma?</strong><p>Llevas un rato usándola. Si echas algo en falta, cuéntanoslo en Sugerencias.</p></div>
+      <div class="sug-invite-actions">
+        <button class="admin-quiet-button" type="button" data-sug-close>Ahora no</button>
+        <button class="admin-primary-button" type="button" data-sug-open>Dejar una sugerencia</button>
+      </div>`;
+    box.querySelector("[data-sug-close]").addEventListener("click", () => box.remove());
+    box.querySelector("[data-sug-open]").addEventListener("click", () => { box.remove(); location.hash = `#${activeRole}/sugerencias`; });
+    document.body.appendChild(box);
+  }
+
   // Catálogos: filtrado en vivo sin re-renderizar (conserva el foco del buscador)
   document.addEventListener("input", e => {
     const input = e.target.closest?.("[data-catalog-search]");
@@ -16714,5 +18015,8 @@
   if (!location.hash) {
     location.hash = "#admin/expedientes";
   }
+  // La oferta de la demo convencional vive en el estudio: se prepara antes de pintar nada
+  SUMINISTROS.filter(s => s.expId === "SFN-2026-R7C2").forEach(s => ensureSuministroMatching(EXPEDIENTES.find(e => e.id === s.expId), s));
   renderApp();
+  startInvitacionSugerencias();
 })();
